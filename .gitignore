@@ -1,0 +1,23 @@
+# Local specs, UI prototypes & AI workflow docs (never push)
+spec.md
+AGENTS.md
+PROGRESS.md
+NOTES.md
+design/
+*prototype*.html
+
+# Secrets & OS junk
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node, pnpm & Vite
+node_modules/
+dist/
+.turbo/
+.vercel/
+*.log
