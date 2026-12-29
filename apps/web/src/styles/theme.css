@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --sb-bg: #eef1fb;
+  --sb-surface: rgba(255, 255, 255, 0.92);
+  --sb-surface-solid: #ffffff;
+  --sb-surface-subtle: #f4f6fc;
+  --sb-ink: #1b2150;
+  --sb-mute: #656b92;
+  --sb-line: #dce0f1;
+  --sb-blue: #4655f5;
+  --sb-blue-soft: rgba(70, 85, 245, 0.11);
+  --sb-coral: #ff6b6b;
+  --sb-mint: #0fae86;
+  --sb-amber: #f2a20c;
+  --sb-violet: #9b5cf6;
+  --sb-sticky: #ffe58a;
+  --sb-dot: rgba(101, 107, 146, 0.28);
+  --sb-shadow: 0 12px 32px -14px rgba(27, 33, 80, 0.26), 0 2px 6px rgba(27, 33, 80, 0.05);
+  --sb-shadow-lg: 0 24px 60px -20px rgba(16, 20, 48, 0.35);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --sb-bg: #12152e;
+  --sb-surface: rgba(28, 32, 66, 0.92);
+  --sb-surface-solid: #1c2042;
+  --sb-surface-subtle: #252a54;
+  --sb-ink: #eef0ff;
+  --sb-mute: #a3a8d0;
+  --sb-line: #313763;
+  --sb-blue: #7d89ff;
+  --sb-blue-soft: rgba(125, 137, 255, 0.16);
+  --sb-coral: #ff7c7c;
+  --sb-mint: #24c99e;
+  --sb-amber: #f5b32e;
+  --sb-violet: #ab78ff;
+  --sb-sticky: #f0d771;
+  --sb-dot: rgba(163, 168, 208, 0.2);
+  --sb-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --sb-shadow-lg: 0 28px 70px -20px rgba(0, 0, 0, 0.72);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100dvh;
+  width: 100vw;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sb-bg);
+  color: var(--sb-ink);
+  font-family: 'Figtree', system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: 'Bricolage Grotesque', 'Figtree', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-tab {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-panel {
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-line);
+  border-radius: 16px;
+  box-shadow: var(--sb-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.sb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sb-ink);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 90ms ease;
+}
+
+.sb-btn:hover:not(:disabled) {
+  background: var(--sb-blue-soft);
+}
+
+.sb-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sb-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.sb-btn:focus-visible {
+  outline: 2px solid var(--sb-blue);
+  outline-offset: 2px;
+}
+
+.sb-btn-active,
+.sb-btn-active:hover:not(:disabled) {
+  background: var(--sb-blue);
+  color: #ffffff;
+}
+
+.sb-btn-subtle {
+  background: var(--sb-surface-subtle);
+  border-color: var(--sb-line);
+}
+
+.sb-btn-subtle:hover:not(:disabled) {
+  background: var(--sb-blue-soft);
+  border-color: color-mix(in srgb, var(--sb-blue) 45%, var(--sb-line));
+}
+
+.sb-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--sb-line);
+  background: var(--sb-surface-subtle);
+  color: var(--sb-mute);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.sb-popover-enter {
+  animation: sb-pop 140ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes sb-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Custom sleek scrollbars inside drawers */
+.sb-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.sb-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sb-scroll::-webkit-scrollbar-thumb {
+  background: var(--sb-line);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
