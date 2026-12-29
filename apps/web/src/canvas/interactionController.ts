@@ -188,6 +188,8 @@ export class CanvasInteractionController {
   private camera: Camera = { offsetX: 0, offsetY: 0, zoom: 1 };
   private drag: DragMode | null = null;
   private preview: TransientPreview = {};
+  private lastTimeTravelActive = false;
+  private lastTimeTravelOpIndex = -1;
   private spacePressed = false;
   private stickyColorIdx = 0;
 
@@ -203,6 +205,9 @@ export class CanvasInteractionController {
     );
 
     this.unsubStore = session.store.subscribe((ops, source) => {
+      if (this.session.getSnapshot().timeTravel.active) {
+        return; // Keep read-only replay projection visually steady until exit.
+      }
       if (source === 'snapshot' || ops.length > 80) {
         this.spatialIndex.rebuild(session.store.getElements());
       } else {
@@ -214,6 +219,12 @@ export class CanvasInteractionController {
     });
 
     this.unsubSession = session.subscribe(() => {
+      const tt = session.getSnapshot().timeTravel;
+      if (tt.active !== this.lastTimeTravelActive || (tt.active && tt.opIndex !== this.lastTimeTravelOpIndex)) {
+        this.lastTimeTravelActive = tt.active;
+        this.lastTimeTravelOpIndex = tt.opIndex;
+        this.spatialIndex.rebuild(session.getRenderElements());
+      }
       this.syncCursor();
       this.render();
     });
@@ -258,7 +269,7 @@ export class CanvasInteractionController {
       this.setCamera({ offsetX: w / 2, offsetY: h / 2, zoom: 1 });
       return;
     }
-    this.setCamera(fitCameraToBounds(bounds, w, h, 110));
+    this.setCamera(fitCameraToBounds(bounds, w, h, w < 720 ? 42 : 100));
   }
 
   private render(): void {
@@ -377,6 +388,11 @@ export class CanvasInteractionController {
     }
 
     if (e.button !== 0) return;
+
+    if (snap.timeTravel.active && tool !== 'select') {
+      this.session.showToast('Time-Travel preview is read-only — exit replay to edit');
+      return;
+    }
 
     if (snap.locked && tool !== 'select') {
       this.session.showToast('Board is locked — unlock to edit');
@@ -677,6 +693,11 @@ export class CanvasInteractionController {
       nextSelection = [hit.id];
     }
     this.session.setSelectedIds(nextSelection);
+
+    if (snap.timeTravel.active) {
+      this.session.showToast('Time-Travel preview is read-only — exit replay to edit');
+      return;
+    }
 
     if (snap.locked) {
       this.session.showToast('Board is locked — unlock to move items');

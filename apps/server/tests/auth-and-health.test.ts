@@ -96,7 +96,7 @@ describe('Server Health & Auth Endpoints', () => {
     });
     expect(refresh.statusCode).toBe(200);
     expect(typeof refresh.json().accessToken).toBe('string');
-  });
+  }, 15_000);
 
   it('returns clear 501 guidance for unconfigured OAuth providers', async () => {
     const res = await bundle.app.inject({

@@ -257,12 +257,17 @@ export class CanvasSpatialIndex {
       .filter((el): el is CRDTElement => el !== undefined)
       .sort((a, b) => compareElementsZOrder(b, a)); // top-most first
 
+    let arrowFallback: CRDTElement | null = null;
     for (const el of candidates) {
       if (this.matchesExactHit(el, worldPt, tolerance)) {
+        if (el.kind === 'arrow') {
+          arrowFallback = arrowFallback ?? el;
+          continue;
+        }
         return el;
       }
     }
-    return null;
+    return arrowFallback;
   }
 
   private matchesExactHit(el: CRDTElement, worldPt: Point, tolerance: number): boolean {
