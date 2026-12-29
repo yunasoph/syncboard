@@ -74,9 +74,9 @@ describe('Fractional Indexing', () => {
       fc.property(fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { minLength: 1, maxLength: 60 }), (positions) => {
         const list: string[] = [];
         for (const p of positions) {
-          const idx = Math.floor(p * (list.length + 1));
-          const lower = idx > 0 ? list[idx - 1]! : null;
-          const upper = idx < list.length ? list[idx]! : null;
+          const idx = Math.min(list.length, Math.floor(p * (list.length + 1)));
+          const lower = idx > 0 ? (list[idx - 1] ?? null) : null;
+          const upper = idx < list.length ? (list[idx] ?? null) : null;
           const key = generateKeyBetween(lower, upper);
           if (lower !== null) expect(compareFractionalKeys(lower, key)).toBe(-1);
           if (upper !== null) expect(compareFractionalKeys(key, upper)).toBe(-1);
