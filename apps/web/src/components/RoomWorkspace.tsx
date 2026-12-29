@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { getProp, getRect } from '../canvas/elementModels';
 import { CanvasInteractionController } from '../canvas/interactionController';
 import type {
   BoardRole,
@@ -6,8 +7,10 @@ import type {
   Participant,
   RoomChatMessage,
   RoomSummary,
+  ViewportPin,
 } from '../ports/appPorts';
 import { BoardSession } from '../session/boardSession';
+import { WsIndexedDbChatAdapter } from '../sync/wsIndexedDbChatAdapter';
 import { WsIndexedDbSyncAdapter } from '../sync/wsIndexedDbSyncAdapter';
 import { ArchNodeDrawer } from './ArchNodeDrawer';
 import { ChaosWorkspace } from './ChaosWorkspace';
@@ -42,6 +45,8 @@ export function RoomWorkspace({
 }: RoomWorkspaceProps) {
   const [remoteRole, setRemoteRole] = useState<BoardRole>('EDITOR');
   const [livePeers, setLivePeers] = useState<Participant[]>([]);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const session = useMemo(() => {
     let created: BoardSession | null = null;
@@ -69,6 +74,27 @@ export function RoomWorkspace({
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
+
+  const chatAdapter = useMemo(
+    () =>
+      new WsIndexedDbChatAdapter({
+        roomCode: room.code,
+        syncPort: session.syncPort,
+        getToken: () => getTokenRef.current(),
+      }),
+    [room.code, session],
+  );
+  const [chatSnap, setChatSnap] = useState(() => chatAdapter.getSnapshot());
+
+  useEffect(() => {
+    setChatSnap(chatAdapter.getSnapshot());
+    const unsub = chatAdapter.subscribe(setChatSnap);
+    chatAdapter.start();
+    return () => {
+      unsub();
+      chatAdapter.stop();
+    };
+  }, [chatAdapter]);
 
   useEffect(() => {
     const unsub = session.syncPort.subscribePeers((peers) => {
@@ -115,19 +141,6 @@ export function RoomWorkspace({
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([
     { id: 'req-rahul', name: 'Rahul' },
   ]);
-  const [messages, setMessages] = useState<RoomChatMessage[]>([
-    {
-      id: 'msg-1',
-      sender: 'Priya',
-      recipient: 'Everyone',
-      text: 'Starting with the rate limiter flow — should Redis fail open?',
-      createdAt: Date.now() - 60_000,
-      pin:
-        room.starter === 'rate-limiter'
-          ? { label: 'Go to Redis Cache', x: 710, y: 312, zoom: 1.3 }
-          : undefined,
-    },
-  ]);
 
   useEffect(() => {
     session.setToastHandler(onToast);
@@ -150,41 +163,64 @@ export function RoomWorkspace({
     };
   }, [session, chaosOpen]);
 
+  const pinPreviewLabel = useMemo(() => {
+    if (snapshot.selectedIds.length === 1) {
+      const el = session.store.getElement(snapshot.selectedIds[0]!);
+      if (el && !el.deleted.value) {
+        const label =
+          String(getProp(el, 'label', '') || getProp(el, 'text', '') || '').trim();
+        const short = label ? label.slice(0, 28) : el.kind.replace('_', ' ');
+        return `Pin: ${short}`;
+      }
+    }
+    return `Pin: Current view (${Math.round(snapshot.zoom * 100)}%)`;
+  }, [session, snapshot.selectedIds, snapshot.zoom]);
+
   const handleSendMessage = (recipient: string, text: string, attachPin: boolean) => {
-    let pin: RoomChatMessage['pin'];
+    let pin: ViewportPin | null = null;
     if (attachPin && boardRef.current) {
       const cam = session.getCamera();
-      const w = boardRef.current.clientWidth;
-      const h = boardRef.current.clientHeight;
-      const centerX = (w / 2 - cam.offsetX) / cam.zoom;
-      const centerY = (h / 2 - cam.offsetY) / cam.zoom;
-      pin = {
-        label: `Pinned view (${Math.round(cam.zoom * 100)}%)`,
-        x: centerX,
-        y: centerY,
-        zoom: cam.zoom,
-      };
+      if (snapshot.selectedIds.length === 1) {
+        const el = session.store.getElement(snapshot.selectedIds[0]!);
+        if (el && !el.deleted.value && el.kind !== 'arrow' && el.kind !== 'freehand') {
+          const rect = getRect(el);
+          const rawLabel =
+            String(getProp(el, 'label', '') || getProp(el, 'text', '') || '').trim();
+          pin = {
+            elementId: el.id,
+            label: `Pin: ${(rawLabel || el.kind).slice(0, 28)}`,
+            x: Math.round(rect.x + rect.width / 2),
+            y: Math.round(rect.y + rect.height / 2),
+            zoom: Math.max(1.15, Math.min(2, cam.zoom)),
+          };
+        }
+      }
+      if (!pin) {
+        const w = boardRef.current.clientWidth;
+        const h = boardRef.current.clientHeight;
+        pin = {
+          elementId: null,
+          label: `Pin: View (${Math.round(cam.zoom * 100)}%)`,
+          x: Math.round((w / 2 - cam.offsetX) / cam.zoom),
+          y: Math.round((h / 2 - cam.offsetY) / cam.zoom),
+          zoom: cam.zoom,
+        };
+      }
     }
 
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `msg-${Date.now().toString(36)}`,
-        sender: 'You',
-        recipient,
-        text,
-        createdAt: Date.now(),
-        pin,
-      },
-    ]);
+    const senderName = userName.split(' ')[0] || 'Guest';
+    chatAdapter.sendMessage({
+      senderName,
+      recipient,
+      text,
+      pin,
+    });
   };
 
   const handleJumpToPin = (msg: RoomChatMessage) => {
     if (!msg.pin || !boardRef.current) return;
-    session.flyToWorldPoint(
-      msg.pin.x,
-      msg.pin.y,
-      msg.pin.zoom,
+    session.flyToViewportPin(
+      msg.pin,
       boardRef.current.clientWidth,
       boardRef.current.clientHeight,
     );
@@ -275,7 +311,12 @@ export function RoomWorkspace({
             onTabChange={setSideTab}
             participants={combinedParticipants}
             joinRequests={joinRequests}
-            messages={messages}
+            messages={chatSnap.messages}
+            hasOlderMessages={chatSnap.hasMore}
+            loadingMessages={chatSnap.loading}
+            pendingChatCount={chatSnap.pendingCount}
+            pinPreviewLabel={pinPreviewLabel}
+            onLoadOlderMessages={() => void chatAdapter.loadOlderHistory()}
             onAcceptRequest={(req) => {
               setJoinRequests((prev) => prev.filter((r) => r.id !== req.id));
               setParticipants((prev) => [...prev, { id: req.id, name: req.name }]);
@@ -290,7 +331,7 @@ export function RoomWorkspace({
               onToast('Participant removed');
             }}
             onSendMessage={handleSendMessage}
-            onDeleteMessage={(id) => setMessages((prev) => prev.filter((m) => m.id !== id))}
+            onDeleteMessage={(id) => chatAdapter.deleteMessage(id)}
             onJumpToPin={handleJumpToPin}
             inCall={inCall}
             onJoinCall={() => setInCall(true)}

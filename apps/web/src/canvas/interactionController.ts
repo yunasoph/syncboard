@@ -286,6 +286,7 @@ export class CanvasInteractionController {
       selectedIds: new Set(snap.selectedIds),
       editingElementId: snap.activeTextEdit?.elementId ?? null,
       remotePeers: this.session.syncPort.getPeers(),
+      pulsingElement: snap.pulsingElement,
       preview: {
         ...this.preview,
         showPorts,
