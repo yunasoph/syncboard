@@ -97,9 +97,23 @@ export function RoomHeader({
         className="sb-btn sb-btn-ghost hidden shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] min-[1180px]:inline-flex"
         style={{ color: 'var(--sb-mute)' }}
         onClick={() => session.togglePerfHud()}
-        title="Toggle FPS & R-tree culling HUD (CRDT SHA-256 hash)"
+        title={`Sync: ${snapshot.syncStatus.label} · SHA-256: ${snapshot.boardHash} (click for FPS HUD)`}
       >
-        <span className="h-2 w-2 rounded-full" style={{ background: 'var(--sb-green)' }} />
+        <span
+          className="h-2 w-2 rounded-full"
+          style={{
+            background:
+              snapshot.syncStatus.state === 'synced' || snapshot.syncStatus.state === 'local-only'
+                ? 'var(--sb-green)'
+                : snapshot.syncStatus.state === 'connecting'
+                  ? 'var(--sb-amber)'
+                  : 'var(--sb-red)',
+          }}
+        />
+        <span className="font-medium" style={{ color: 'var(--sb-ink)' }}>
+          {snapshot.syncStatus.label}
+        </span>
+        <span className="h-3 w-px" style={{ background: 'var(--sb-line)' }} />
         <span className="font-mono-tab" style={{ color: 'var(--sb-ink)' }}>
           #{snapshot.shortHash}
         </span>

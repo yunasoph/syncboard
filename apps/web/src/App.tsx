@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  LocalAuthSessionAdapter,
-  LocalRoomDirectoryAdapter,
-} from './adapters/localAppAdapters';
+  HybridAuthSessionAdapter,
+  HybridRoomDirectoryAdapter,
+} from './adapters/remoteAppAdapters';
 import { AuthPage } from './components/AuthPage';
 import { DashboardPage } from './components/DashboardPage';
 import { LandingPage } from './components/LandingPage';
@@ -11,38 +11,56 @@ import { ToastHost } from './components/ToastHost';
 import { WaitingRoomPage } from './components/WaitingRoomPage';
 import type { AppRoute, RoomSummary, UserProfile } from './ports/appPorts';
 
-function parseHashRoute(): AppRoute {
+function parseHashLocation(): { route: AppRoute; code: string | null } {
   const raw = window.location.hash.replace(/^#/, '');
+  const [pathPart, queryPart] = raw.split('?');
+  const params = new URLSearchParams(queryPart ?? '');
+  const code = params.get('code')?.trim().toUpperCase() || null;
   if (
-    raw === 'home' ||
-    raw === 'login' ||
-    raw === 'register' ||
-    raw === 'dash' ||
-    raw === 'wait' ||
-    raw === 'room'
+    pathPart === 'home' ||
+    pathPart === 'login' ||
+    pathPart === 'register' ||
+    pathPart === 'dash' ||
+    pathPart === 'wait' ||
+    pathPart === 'room'
   ) {
-    return raw;
+    return { route: pathPart, code };
   }
-  return 'home';
+  return { route: 'home', code: null };
 }
 
 export function App() {
-  const authPort = useMemo(() => new LocalAuthSessionAdapter(), []);
-  const roomPort = useMemo(() => new LocalRoomDirectoryAdapter(), []);
+  const authPort = useMemo(() => new HybridAuthSessionAdapter(), []);
+  const roomPort = useMemo(() => new HybridRoomDirectoryAdapter(authPort), [authPort]);
 
-  const [route, setRoute] = useState<AppRoute>(() => parseHashRoute());
+  const initialLoc = useMemo(() => parseHashLocation(), []);
+  const [route, setRoute] = useState<AppRoute>(initialLoc.route);
   const [user, setUser] = useState<UserProfile | null>(() => authPort.getCurrentUser());
   const [rooms, setRooms] = useState<RoomSummary[]>(() => roomPort.listRooms());
   const [activeRoom, setActiveRoom] = useState<RoomSummary>(() => {
     const list = roomPort.listRooms();
-    return list[0] ?? {
-      id: 'room-demo',
-      code: 'SYNC-3KQ8M',
-      title: 'Rate limiter architecture',
-      participantCount: 3,
-      starter: 'rate-limiter',
-      updatedAt: Date.now(),
-    };
+    if (initialLoc.code) {
+      return (
+        list.find((r) => r.code.toUpperCase() === initialLoc.code) ?? {
+          id: `room-${initialLoc.code}`,
+          code: initialLoc.code,
+          title: `Room ${initialLoc.code}`,
+          participantCount: 1,
+          starter: initialLoc.code === 'SYNC-3KQ8M' ? 'rate-limiter' : 'blank',
+          updatedAt: Date.now(),
+        }
+      );
+    }
+    return (
+      list[0] ?? {
+        id: 'room-demo',
+        code: 'SYNC-3KQ8M',
+        title: 'Rate limiter architecture',
+        participantCount: 3,
+        starter: 'rate-limiter',
+        updatedAt: Date.now(),
+      }
+    );
   });
   const [waitingCode, setWaitingCode] = useState('SYNC-7X29P');
   const [toast, setToast] = useState<string | null>(null);
@@ -59,16 +77,38 @@ export function App() {
     }, 2400);
   }, []);
 
-  const navigate = useCallback((next: AppRoute) => {
-    window.location.hash = next;
+  const navigate = useCallback((next: AppRoute, roomCode?: string) => {
+    window.location.hash = roomCode ? `${next}?code=${encodeURIComponent(roomCode)}` : next;
     setRoute(next);
   }, []);
 
   useEffect(() => {
-    const onHash = () => setRoute(parseHashRoute());
+    void roomPort.syncRoomsFromServer().then((serverRooms) => {
+      setRooms(serverRooms);
+    });
+  }, [roomPort]);
+
+  useEffect(() => {
+    const onHash = () => {
+      const parsed = parseHashLocation();
+      setRoute(parsed.route);
+      if (parsed.code) {
+        const match = roomPort.findByCode(parsed.code);
+        setActiveRoom(
+          match ?? {
+            id: `room-${parsed.code}`,
+            code: parsed.code,
+            title: `Room ${parsed.code}`,
+            participantCount: 1,
+            starter: parsed.code === 'SYNC-3KQ8M' ? 'rate-limiter' : 'blank',
+            updatedAt: Date.now(),
+          },
+        );
+      }
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
-  }, []);
+  }, [roomPort]);
 
   const copyCode = useCallback(
     (code: string) => {
@@ -79,6 +119,8 @@ export function App() {
     },
     [showToast],
   );
+
+  const getToken = useCallback(() => authPort.getAccessToken(), [authPort]);
 
   const effectiveUser: UserProfile = user ?? {
     id: 'guest-default',
@@ -96,21 +138,21 @@ export function App() {
         onSubmitLogin={(email, password) => {
           const signedIn = authPort.signIn(email, password);
           setUser(signedIn);
-          setRooms(roomPort.listRooms());
+          void roomPort.syncRoomsFromServer().then(setRooms);
           navigate('dash');
           return signedIn;
         }}
         onSubmitRegister={(fullName, email, password) => {
           const created = authPort.register(fullName, email, password);
           setUser(created);
-          setRooms(roomPort.listRooms());
+          void roomPort.syncRoomsFromServer().then(setRooms);
           navigate('dash');
           return created;
         }}
         onContinueGuest={() => {
           const guest = authPort.continueAsGuest();
           setUser(guest);
-          setRooms(roomPort.listRooms());
+          void roomPort.syncRoomsFromServer().then(setRooms);
           navigate('dash');
         }}
       />
@@ -121,10 +163,11 @@ export function App() {
         user={effectiveUser}
         rooms={rooms}
         onCreateRoom={(title) => {
-          const created = roomPort.createRoom(title, 'blank');
-          setRooms(roomPort.listRooms());
-          setActiveRoom(created);
-          navigate('room');
+          void roomPort.createRoomRemote(title, 'blank').then((created) => {
+            setRooms(roomPort.listRooms());
+            setActiveRoom(created);
+            navigate('room', created.code);
+          });
         }}
         onJoinRoom={(code) => {
           const existing = roomPort.findByCode(code);
@@ -146,7 +189,7 @@ export function App() {
         }}
         onOpenRoom={(room) => {
           setActiveRoom(room);
-          navigate('room');
+          navigate('room', room.code);
         }}
         onCopyCode={copyCode}
         onDeleteRoom={(code) => {
@@ -166,7 +209,7 @@ export function App() {
       <WaitingRoomPage
         roomCode={waitingCode}
         onApprove={() => {
-          navigate('room');
+          navigate('room', activeRoom.code);
           showToast('Host approved your entry');
         }}
         onCancel={() => navigate('dash')}
@@ -177,6 +220,7 @@ export function App() {
       <RoomWorkspace
         room={activeRoom}
         userName={effectiveUser.fullName}
+        getToken={getToken}
         onRenameRoom={(code, title) => {
           roomPort.renameRoom(code, title);
           setRooms(roomPort.listRooms());
@@ -198,7 +242,7 @@ export function App() {
         onOpenDemo={() => {
           const demo = roomPort.findByCode('SYNC-3KQ8M') ?? roomPort.listRooms()[0]!;
           setActiveRoom(demo);
-          navigate('room');
+          navigate('room', demo.code);
         }}
       />
     );

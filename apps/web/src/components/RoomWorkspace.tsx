@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CanvasInteractionController } from '../canvas/interactionController';
 import type {
+  BoardRole,
   JoinRequest,
   Participant,
   RoomChatMessage,
   RoomSummary,
 } from '../ports/appPorts';
 import { BoardSession } from '../session/boardSession';
+import { WsIndexedDbSyncAdapter } from '../sync/wsIndexedDbSyncAdapter';
 import { ArchNodeDrawer } from './ArchNodeDrawer';
 import { FloatingToolbar } from './FloatingToolbar';
 import { InlineTextEditor } from './InlineTextEditor';
@@ -20,6 +22,7 @@ import { ViewportHud } from './ViewportHud';
 interface RoomWorkspaceProps {
   room: RoomSummary;
   userName: string;
+  getToken: () => string | null;
   onRenameRoom: (code: string, title: string) => void;
   onCopyCode: (code: string) => void;
   onToast: (msg: string) => void;
@@ -29,24 +32,67 @@ interface RoomWorkspaceProps {
 export function RoomWorkspace({
   room,
   userName,
+  getToken,
   onRenameRoom,
   onCopyCode,
   onToast,
   onLeave,
 }: RoomWorkspaceProps) {
-  const session = useMemo(
-    () =>
-      new BoardSession({
-        roomCode: room.code,
-        title: room.title,
-        starter: room.starter,
-        onToast,
-      }),
-    [room.code, room.starter, room.title],
-  );
+  const [remoteRole, setRemoteRole] = useState<BoardRole>('EDITOR');
+  const [livePeers, setLivePeers] = useState<Participant[]>([]);
+
+  const session = useMemo(() => {
+    let created: BoardSession | null = null;
+    const syncAdapter = new WsIndexedDbSyncAdapter({
+      roomCode: room.code,
+      title: room.title,
+      starter: room.starter,
+      getToken,
+      onRemoteMeta: (meta) => {
+        if (meta.role) setRemoteRole(meta.role);
+        if (meta.title && created) created.setTitle(meta.title);
+      },
+      onErrorToast: (msg) => onToast(msg),
+    });
+    created = new BoardSession({
+      syncPort: syncAdapter,
+      roomCode: room.code,
+      title: room.title,
+      starter: room.starter,
+      onToast,
+    });
+    return created;
+  }, [room.code, room.starter, room.title]);
+
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const unsub = session.syncPort.subscribePeers((peers) => {
+      const seen = new Set<string>();
+      const unique: Participant[] = [];
+      for (const p of peers) {
+        const key = p.userId ?? p.peerId;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        unique.push({
+          id: p.peerId,
+          name: p.displayName,
+          isHost: false,
+        });
+      }
+      setLivePeers(unique);
+    });
+    return unsub;
+  }, [session]);
+
+  // Enforce server-granted VIEWER role locally as well (server also rejects OP_BATCH)
+  useEffect(() => {
+    if (remoteRole === 'VIEWER' && !session.getSnapshot().locked) {
+      session.toggleLocked();
+    }
+  }, [remoteRole, session]);
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [sideTab, setSideTab] = useState<SidePanelTab>('video');
@@ -141,6 +187,11 @@ export function RoomWorkspace({
     onToast(`Jumped to ${msg.pin.label}`);
   };
 
+  const combinedParticipants = useMemo<Participant[]>(() => {
+    if (livePeers.length === 0) return participants;
+    return [participants[0]!, ...livePeers];
+  }, [livePeers, participants]);
+
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden">
       <RoomHeader
@@ -188,7 +239,7 @@ export function RoomWorkspace({
           <RoomSidePanel
             tab={sideTab}
             onTabChange={setSideTab}
-            participants={participants}
+            participants={combinedParticipants}
             joinRequests={joinRequests}
             messages={messages}
             onAcceptRequest={(req) => {

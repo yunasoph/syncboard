@@ -1,6 +1,8 @@
 export type AppRoute = 'home' | 'login' | 'register' | 'dash' | 'wait' | 'room';
 
 export type RoomStarterKind = 'rate-limiter' | 'sprint' | 'blank';
+export type BoardRole = 'OWNER' | 'EDITOR' | 'VIEWER';
+export type BoardVisibility = 'PUBLIC_EDIT' | 'PUBLIC_VIEW' | 'PRIVATE';
 
 export interface UserProfile {
   id: string;
