@@ -168,23 +168,41 @@ export class MongoStorage implements ServerStorage {
     return inserted;
   }
 
-  async listChatMessages(boardId: string, limit = 100): Promise<ChatMessageDoc[]> {
+  async listChatMessages(
+    boardId: string,
+    options?: { before?: Date; limit?: number },
+  ): Promise<{ messages: ChatMessageDoc[]; hasMore: boolean }> {
+    const limit = Math.max(1, Math.min(100, options?.limit ?? 50));
+    const filter: Record<string, unknown> = { boardId };
+    if (options?.before) {
+      filter['createdAt'] = { $lt: options.before };
+    }
     const docs = await this.chat
-      .find({ boardId })
+      .find(filter)
       .sort({ createdAt: -1 })
-      .limit(limit)
+      .limit(limit + 1)
       .toArray();
-    return docs.reverse();
+    const hasMore = docs.length > limit;
+    const page = docs.slice(0, limit).reverse();
+    return { messages: page, hasMore };
   }
 
-  async insertChatMessage(msg: ChatMessageDoc): Promise<boolean> {
+  async insertChatMessage(msg: ChatMessageDoc): Promise<{ inserted: boolean; doc: ChatMessageDoc }> {
     try {
       await this.chat.insertOne(msg);
-      return true;
+      return { inserted: true, doc: msg };
     } catch (err) {
-      if ((err as { code?: number }).code === 11000) return false;
+      if ((err as { code?: number }).code === 11000) {
+        const existing = await this.chat.findOne({ boardId: msg.boardId, messageId: msg.messageId });
+        return { inserted: false, doc: existing ?? msg };
+      }
       throw err;
     }
+  }
+
+  async deleteChatMessage(boardId: string, messageId: string): Promise<boolean> {
+    const res = await this.chat.deleteOne({ boardId, messageId });
+    return res.deletedCount > 0;
   }
 
   async logAiUsage(log: AiUsageLogDoc): Promise<void> {

@@ -180,25 +180,48 @@ export class MemoryStorage implements ServerStorage {
     return inserted;
   }
 
-  async listChatMessages(boardId: string, limit = 100): Promise<ChatMessageDoc[]> {
-    const list = this.chatByBoard.get(boardId) ?? [];
-    return list.slice(-limit).map((m) => clone(m));
+  async listChatMessages(
+    boardId: string,
+    options?: { before?: Date; limit?: number },
+  ): Promise<{ messages: ChatMessageDoc[]; hasMore: boolean }> {
+    const limit = Math.max(1, Math.min(100, options?.limit ?? 50));
+    const beforeMs = options?.before ? options.before.getTime() : Number.POSITIVE_INFINITY;
+    const list = (this.chatByBoard.get(boardId) ?? [])
+      .filter((m) => m.createdAt.getTime() < beforeMs)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const hasMore = list.length > limit;
+    const page = list.slice(0, limit).reverse().map((m) => clone(m));
+    return { messages: page, hasMore };
   }
 
-  async insertChatMessage(msg: ChatMessageDoc): Promise<boolean> {
+  async insertChatMessage(msg: ChatMessageDoc): Promise<{ inserted: boolean; doc: ChatMessageDoc }> {
     let ids = this.chatIdsByBoard.get(msg.boardId);
     if (!ids) {
       ids = new Set();
       this.chatIdsByBoard.set(msg.boardId, ids);
     }
-    if (ids.has(msg.messageId)) return false;
-    ids.add(msg.messageId);
     let list = this.chatByBoard.get(msg.boardId);
     if (!list) {
       list = [];
       this.chatByBoard.set(msg.boardId, list);
     }
-    list.push(clone(msg));
+    if (ids.has(msg.messageId)) {
+      const existing = list.find((m) => m.messageId === msg.messageId);
+      return { inserted: false, doc: clone(existing ?? msg) };
+    }
+    ids.add(msg.messageId);
+    const stored = clone(msg);
+    list.push(stored);
+    return { inserted: true, doc: clone(stored) };
+  }
+
+  async deleteChatMessage(boardId: string, messageId: string): Promise<boolean> {
+    const list = this.chatByBoard.get(boardId);
+    if (!list) return false;
+    const idx = list.findIndex((m) => m.messageId === messageId);
+    if (idx === -1) return false;
+    list.splice(idx, 1);
+    this.chatIdsByBoard.get(boardId)?.delete(messageId);
     return true;
   }
 

@@ -58,6 +58,14 @@ export interface BoardOpDoc extends CRDTOp {
   createdAt: Date;
 }
 
+export interface ChatViewportPin {
+  elementId: string | null;
+  label: string;
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export interface ChatMessageDoc {
   _id: string;
   boardId: string;
@@ -65,9 +73,10 @@ export interface ChatMessageDoc {
   senderId: string;
   senderName: string;
   senderColor: string;
+  recipient: string;
   text: string;
   mentions: string[];
-  viewportPin: { elementId: string | null; x: number; y: number; zoom: number } | null;
+  viewportPin: ChatViewportPin | null;
   createdAt: Date;
 }
 
@@ -106,8 +115,12 @@ export interface ServerStorage {
   getOpIds(boardId: string): Promise<Set<string>>;
   insertOps(ops: BoardOpDoc[]): Promise<BoardOpDoc[]>;
 
-  // chat & ai usage logs (schema ready for Phases 5 & 7)
-  listChatMessages(boardId: string, limit?: number): Promise<ChatMessageDoc[]>;
-  insertChatMessage(msg: ChatMessageDoc): Promise<boolean>;
+  // chat & ai usage logs
+  listChatMessages(
+    boardId: string,
+    options?: { before?: Date; limit?: number },
+  ): Promise<{ messages: ChatMessageDoc[]; hasMore: boolean }>;
+  insertChatMessage(msg: ChatMessageDoc): Promise<{ inserted: boolean; doc: ChatMessageDoc }>;
+  deleteChatMessage(boardId: string, messageId: string): Promise<boolean>;
   logAiUsage(log: AiUsageLogDoc): Promise<void>;
 }

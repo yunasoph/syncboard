@@ -211,5 +211,47 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
       elements,
       createdAt: now,
     });
+
+    if (demo.slug === 'SYNC-3KQ8M') {
+      const baseTime = now.getTime() - 120_000;
+      await storage.insertChatMessage({
+        _id: `${board._id}:seed-chat-1`,
+        boardId: board._id,
+        messageId: 'seed-chat-1',
+        senderId: 'seed-priya',
+        senderName: 'Priya',
+        senderColor: '#c9324a',
+        recipient: 'Everyone',
+        text: 'Should @Everyone make Redis fail open with a local token bucket?',
+        mentions: ['Everyone'],
+        viewportPin: {
+          elementId: 'node-redis',
+          label: 'Pin: Redis Cache',
+          x: 710,
+          y: 312,
+          zoom: 1.25,
+        },
+        createdAt: new Date(baseTime),
+      });
+      await storage.insertChatMessage({
+        _id: `${board._id}:seed-chat-2`,
+        boardId: board._id,
+        messageId: 'seed-chat-2',
+        senderId: 'seed-arjun',
+        senderName: 'Arjun',
+        senderColor: '#1f9d55',
+        recipient: 'Everyone',
+        text: "Agreed @Priya — let's keep rule reloads async from Postgres.",
+        mentions: ['Priya'],
+        viewportPin: {
+          elementId: 'node-postgres',
+          label: 'Pin: Postgres Rules',
+          x: 362,
+          y: 312,
+          zoom: 1.25,
+        },
+        createdAt: new Date(baseTime + 45_000),
+      });
+    }
   }
 }

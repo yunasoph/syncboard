@@ -162,6 +162,56 @@ export async function registerBoardRoutes(
     };
   });
 
+  app.get('/api/v1/boards/:slug/chat', async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const query = (req.query ?? {}) as { before?: string; limit?: string };
+    const user = await getRequestUser(req, config);
+    const board = await storage.findBoardBySlug(slug);
+    if (!board) {
+      return reply.status(404).send({ error: 'NOT_FOUND', message: 'Board not found' });
+    }
+    const role = resolveBoardRole(board, user);
+    if (!role) {
+      return reply.status(403).send({
+        error: 'FORBIDDEN',
+        message: 'This board is private.',
+      });
+    }
+
+    const rawLimit = Number(query.limit ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(100, Math.floor(rawLimit))) : 50;
+
+    let before: Date | undefined;
+    if (typeof query.before === 'string' && query.before.trim()) {
+      const numeric = Number(query.before);
+      const parsed = Number.isFinite(numeric) ? new Date(numeric) : new Date(query.before);
+      if (!Number.isNaN(parsed.getTime())) {
+        before = parsed;
+      }
+    }
+
+    const { messages, hasMore } = await storage.listChatMessages(board._id, { before, limit });
+    const nextCursor = hasMore && messages.length > 0 ? messages[0]!.createdAt.toISOString() : null;
+
+    return {
+      slug: board.slug,
+      messages: messages.map((m) => ({
+        messageId: m.messageId,
+        boardId: m.boardId,
+        senderId: m.senderId,
+        senderName: m.senderName,
+        senderColor: m.senderColor,
+        recipient: m.recipient,
+        text: m.text,
+        mentions: m.mentions,
+        viewportPin: m.viewportPin,
+        createdAt: m.createdAt.toISOString(),
+      })),
+      hasMore,
+      nextCursor,
+    };
+  });
+
   app.get('/api/v1/boards/:slug', async (req, reply) => {
     const { slug } = req.params as { slug: string };
     const user = await getRequestUser(req, config);
