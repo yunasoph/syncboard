@@ -21,6 +21,7 @@ export interface RoomSummary {
 }
 
 export interface ViewportPin {
+  elementId?: string | null;
   label: string;
   x: number;
   y: number;
@@ -29,11 +30,15 @@ export interface ViewportPin {
 
 export interface RoomChatMessage {
   id: string;
+  senderId?: string;
   sender: string;
+  senderColor?: string;
   recipient: string; // 'Everyone' or participant display name
   text: string;
+  mentions?: string[];
+  delivery?: 'synced' | 'pending';
   createdAt: number;
-  pin?: ViewportPin;
+  pin?: ViewportPin | null;
 }
 
 export interface JoinRequest {
