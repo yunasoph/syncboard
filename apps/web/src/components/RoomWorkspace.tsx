@@ -10,6 +10,7 @@ import type {
 import { BoardSession } from '../session/boardSession';
 import { WsIndexedDbSyncAdapter } from '../sync/wsIndexedDbSyncAdapter';
 import { ArchNodeDrawer } from './ArchNodeDrawer';
+import { ChaosWorkspace } from './ChaosWorkspace';
 import { FloatingToolbar } from './FloatingToolbar';
 import { InlineTextEditor } from './InlineTextEditor';
 import { RoomHeader } from './RoomHeader';
@@ -17,6 +18,7 @@ import { RoomModals, type ActiveModal } from './RoomModals';
 import { RoomSidePanel, type SidePanelTab, type VideoLayoutMode } from './RoomSidePanel';
 import { SelectionInspector } from './SelectionInspector';
 import { ShortcutsModal } from './ShortcutsModal';
+import { TimeTravelBar } from './TimeTravelBar';
 import { ViewportHud } from './ViewportHud';
 
 interface RoomWorkspaceProps {
@@ -95,6 +97,7 @@ export function RoomWorkspace({
   }, [remoteRole, session]);
 
   const [panelOpen, setPanelOpen] = useState(true);
+  const [chaosOpen, setChaosOpen] = useState(false);
   const [sideTab, setSideTab] = useState<SidePanelTab>('video');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
 
@@ -138,13 +141,14 @@ export function RoomWorkspace({
   }, [session]);
 
   useEffect(() => {
+    if (chaosOpen) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const controller = new CanvasInteractionController(canvas, session);
     return () => {
       controller.destroy();
     };
-  }, [session]);
+  }, [session, chaosOpen]);
 
   const handleSendMessage = (recipient: string, text: string, attachPin: boolean) => {
     let pin: RoomChatMessage['pin'];
@@ -198,6 +202,21 @@ export function RoomWorkspace({
         session={session}
         snapshot={snapshot}
         panelOpen={panelOpen}
+        chaosOpen={chaosOpen}
+        onToggleChaos={() => {
+          if (!chaosOpen && snapshot.timeTravel.active) {
+            session.exitTimeTravel();
+          }
+          setChaosOpen((v) => !v);
+        }}
+        onToggleHistory={() => {
+          if (chaosOpen) setChaosOpen(false);
+          if (snapshot.timeTravel.active) {
+            session.exitTimeTravel();
+          } else {
+            void session.enterTimeTravel();
+          }
+        }}
         onTogglePanel={() => setPanelOpen((v) => !v)}
         onOpenTemplates={() => setActiveModal('templates')}
         onOpenAi={() => setActiveModal('ai')}
@@ -207,6 +226,18 @@ export function RoomWorkspace({
         onLeave={onLeave}
       />
 
+      {chaosOpen ? (
+        <ChaosWorkspace
+          initialElements={session.store.getSnapshot()}
+          onApplyMerged={(elements) => {
+            session.store.loadSnapshot(elements, { clearHistory: false });
+            session.syncPort.publishLocalOps(session.store.getOpLog().slice(-100));
+            onToast('Applied converged Chaos Mode state to live board');
+          }}
+          onExit={() => setChaosOpen(false)}
+          onToast={onToast}
+        />
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Board area */}
         <div
@@ -222,7 +253,10 @@ export function RoomWorkspace({
 
           <FloatingToolbar session={session} snapshot={snapshot} />
           <ArchNodeDrawer session={session} snapshot={snapshot} />
-          <SelectionInspector session={session} snapshot={snapshot} />
+          {!snapshot.timeTravel.active && (
+            <SelectionInspector session={session} snapshot={snapshot} />
+          )}
+          <TimeTravelBar session={session} snapshot={snapshot} />
           <ViewportHud session={session} snapshot={snapshot} />
 
           {snapshot.activeTool === 'arch_node' && !snapshot.archDrawerOpen && (
@@ -277,6 +311,7 @@ export function RoomWorkspace({
           />
         )}
       </div>
+      )}
 
       <InlineTextEditor session={session} snapshot={snapshot} />
       <ShortcutsModal open={snapshot.shortcutsOpen} session={session} />

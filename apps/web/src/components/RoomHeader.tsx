@@ -6,6 +6,9 @@ interface RoomHeaderProps {
   session: BoardSession;
   snapshot: BoardSessionSnapshot;
   panelOpen: boolean;
+  chaosOpen: boolean;
+  onToggleChaos: () => void;
+  onToggleHistory: () => void;
   onTogglePanel: () => void;
   onOpenTemplates: () => void;
   onOpenAi: () => void;
@@ -19,6 +22,9 @@ export function RoomHeader({
   session,
   snapshot,
   panelOpen,
+  chaosOpen,
+  onToggleChaos,
+  onToggleHistory,
   onTogglePanel,
   onOpenTemplates,
   onOpenAi,
@@ -122,33 +128,49 @@ export function RoomHeader({
 
       <div className="min-w-2 flex-1" />
 
-      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenTemplates}>
-        Templates
-      </button>
-      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenAi}>
-        <SvgIcon paths={TOOL_ICONS.sparkles} size={14} />
-        <span>AI diagram</span>
-      </button>
-      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenExport}>
-        Save &amp; export
+      <button
+        type="button"
+        className={`sb-btn shrink-0 px-2 py-1.5 text-[12.5px] font-semibold ${chaosOpen ? 'sb-btn-active' : ''}`}
+        onClick={onToggleChaos}
+        title="Split-Screen Offline Chaos Mode"
+      >
+        Chaos
       </button>
       <button
         type="button"
-        className={`sb-btn shrink-0 px-2.5 py-1.5 text-[13px] ${snapshot.locked ? 'sb-btn-active' : ''}`}
+        className={`sb-btn shrink-0 px-2 py-1.5 text-[12.5px] font-semibold ${snapshot.timeTravel.active ? 'sb-btn-active' : ''}`}
+        onClick={onToggleHistory}
+        title="Time-Travel Replay Scrubber"
+      >
+        History
+      </button>
+      <button type="button" className="sb-btn shrink-0 px-2 py-1.5 text-[12.5px]" onClick={onOpenTemplates}>
+        Templates
+      </button>
+      <button type="button" className="sb-btn shrink-0 px-2 py-1.5 text-[12.5px]" onClick={onOpenAi}>
+        <SvgIcon paths={TOOL_ICONS.sparkles} size={13} />
+        <span>AI</span>
+      </button>
+      <button type="button" className="sb-btn shrink-0 px-2 py-1.5 text-[12.5px]" onClick={onOpenExport}>
+        Export
+      </button>
+      <button
+        type="button"
+        className={`sb-btn shrink-0 px-2 py-1.5 text-[12.5px] ${snapshot.locked ? 'sb-btn-active' : ''}`}
         onClick={() => session.toggleLocked()}
         title={snapshot.locked ? 'Unlock board' : 'Lock board'}
       >
-        <SvgIcon paths={snapshot.locked ? TOOL_ICONS.lock : TOOL_ICONS.unlock} size={14} />
-        <span>{snapshot.locked ? 'Unlock' : 'Lock'}</span>
+        <SvgIcon paths={snapshot.locked ? TOOL_ICONS.lock : TOOL_ICONS.unlock} size={13} />
+        <span className="hidden min-[1200px]:inline">{snapshot.locked ? 'Unlock' : 'Lock'}</span>
       </button>
       <button
         type="button"
-        className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]"
+        className="sb-btn shrink-0 px-2 py-1.5 text-[12.5px]"
         onClick={onTogglePanel}
         title={panelOpen ? 'Hide side panel' : 'Show side panel'}
       >
-        <SvgIcon paths={TOOL_ICONS.panel} size={14} />
-        <span className="hidden lg:inline">{panelOpen ? 'Hide panel' : 'Show panel'}</span>
+        <SvgIcon paths={TOOL_ICONS.panel} size={13} />
+        <span className="hidden min-[1200px]:inline">{panelOpen ? 'Panel' : 'Panel'}</span>
       </button>
       <button
         type="button"
@@ -157,7 +179,7 @@ export function RoomHeader({
         title={snapshot.theme === 'light' ? 'Dark mode' : 'Light mode'}
         aria-label="Toggle color theme"
       >
-        <SvgIcon paths={snapshot.theme === 'light' ? TOOL_ICONS.moon : TOOL_ICONS.sun} size={16} />
+        <SvgIcon paths={snapshot.theme === 'light' ? TOOL_ICONS.moon : TOOL_ICONS.sun} size={15} />
       </button>
       <button
         type="button"
@@ -166,9 +188,9 @@ export function RoomHeader({
         title="Keyboard shortcuts (?)"
         aria-label="Keyboard shortcuts"
       >
-        <SvgIcon paths={TOOL_ICONS.help} size={16} />
+        <SvgIcon paths={TOOL_ICONS.help} size={15} />
       </button>
-      <button type="button" className="sb-btn sb-btn-danger shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onLeave}>
+      <button type="button" className="sb-btn sb-btn-danger shrink-0 px-2 py-1.5 text-[12.5px]" onClick={onLeave}>
         Leave
       </button>
     </header>
