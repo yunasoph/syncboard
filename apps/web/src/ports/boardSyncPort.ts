@@ -1,4 +1,10 @@
-import type { CRDTOp, CRDTStore } from '@syncboard/crdt';
+import type { CRDTElement, CRDTOp, CRDTStore } from '@syncboard/crdt';
+
+export interface BoardHistoryPayload {
+  baseSnapshot: CRDTElement[];
+  ops: CRDTOp[];
+  latestSeq: number;
+}
 
 export type SyncConnectionState =
   | 'local-only'
@@ -43,5 +49,6 @@ export interface BoardSyncPort {
   getPeers(): readonly RemotePeerPresence[];
   subscribeStatus(listener: (status: BoardSyncStatus) => void): () => void;
   subscribePeers(listener: (peers: readonly RemotePeerPresence[]) => void): () => void;
+  fetchHistory?(): Promise<BoardHistoryPayload>;
   resetDraft?(): void;
 }

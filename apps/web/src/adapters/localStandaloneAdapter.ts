@@ -296,7 +296,7 @@ interface StoredDraft {
  */
 export class LocalStandaloneAdapter implements BoardSyncPort {
   private store: CRDTStore | null = null;
-  private saveTimer: number | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly roomCode: string;
   private readonly starter: RoomStarterKind;
   private title: string;
@@ -354,7 +354,7 @@ export class LocalStandaloneAdapter implements BoardSyncPort {
 
   disconnect(): void {
     if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
+      globalThis.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     this.persistNow();
@@ -419,9 +419,9 @@ export class LocalStandaloneAdapter implements BoardSyncPort {
 
   private scheduleSave(): void {
     if (this.saveTimer !== null) {
-      window.clearTimeout(this.saveTimer);
+      globalThis.clearTimeout(this.saveTimer);
     }
-    this.saveTimer = window.setTimeout(() => {
+    this.saveTimer = globalThis.setTimeout(() => {
       this.saveTimer = null;
       this.persistNow();
     }, 260);

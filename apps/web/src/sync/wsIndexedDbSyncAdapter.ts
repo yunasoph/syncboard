@@ -1,7 +1,7 @@
 import type { CRDTElement, CRDTOp, CRDTStore } from '@syncboard/crdt';
 import { seedStarterRateLimiter, seedTemplateKanban } from '../adapters/localStandaloneAdapter';
 import type { BoardRole, BoardVisibility, RoomStarterKind } from '../ports/appPorts';
-import type { BoardSyncPort, BoardSyncStatus, RemotePeerPresence } from '../ports/boardSyncPort';
+import type { BoardSyncPort, BoardSyncStatus, BoardHistoryPayload, RemotePeerPresence } from '../ports/boardSyncPort';
 import { getDefaultPersistenceStore, type LocalPersistenceStore } from './indexedDbStore';
 
 export interface WsSyncAdapterOptions {
@@ -197,6 +197,47 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
       lastSeq: this.lastSeq,
       updatedAt: Date.now(),
     });
+  }
+
+  async fetchHistory(): Promise<BoardHistoryPayload> {
+    try {
+      const token = this.getToken();
+      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`/api/v1/boards/${encodeURIComponent(this.roomCode)}/history`, {
+        headers,
+        credentials: 'include',
+      });
+      if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+        const data = (await res.json()) as {
+          baseSnapshot?: CRDTElement[];
+          ops?: CRDTOp[];
+          latestSeq?: number;
+        };
+        const serverOps = Array.isArray(data.ops) ? data.ops : [];
+        const seen = new Set(serverOps.map((o) => o.opId));
+        const combined = [...serverOps];
+        for (const pending of this.pendingOps) {
+          if (!seen.has(pending.opId)) {
+            seen.add(pending.opId);
+            combined.push(pending);
+          }
+        }
+        return {
+          baseSnapshot: Array.isArray(data.baseSnapshot) ? data.baseSnapshot : [],
+          ops: combined,
+          latestSeq: Number(data.latestSeq ?? this.lastSeq),
+        };
+      }
+    } catch {
+      // Offline fallback below
+    }
+
+    const localOps = this.store ? [...this.store.getOpLog()] : [...this.pendingOps];
+    return {
+      baseSnapshot: [],
+      ops: localOps,
+      latestSeq: this.lastSeq,
+    };
   }
 
   private handleBrowserOnline = (): void => {

@@ -1,4 +1,4 @@
-import { CRDTStore, type CRDTElement } from '@syncboard/crdt';
+import { CRDTStore, projectOpsAt, type CRDTElement, type CRDTOp } from '@syncboard/crdt';
 import {
   LocalStandaloneAdapter,
   seedStarterRateLimiter,
@@ -17,6 +17,17 @@ import type {
 } from '../canvas/types';
 import type { RoomStarterKind } from '../ports/appPorts';
 import type { BoardSyncPort, BoardSyncStatus } from '../ports/boardSyncPort';
+
+export interface TimeTravelState {
+  active: boolean;
+  loading: boolean;
+  playing: boolean;
+  speed: 1 | 2 | 5;
+  opIndex: number;
+  totalOps: number;
+  projectedHash: string;
+  lastOp: CRDTOp | null;
+}
 
 export interface BoardSessionSnapshot {
   title: string;
@@ -42,6 +53,7 @@ export interface BoardSessionSnapshot {
   fillEnabled: boolean;
   strokeWidth: number;
   locked: boolean;
+  timeTravel: TimeTravelState;
 }
 
 const THEME_STORAGE_KEY = 'syncboard:theme:v1';
@@ -76,6 +88,8 @@ export class BoardSession {
 
   private state: BoardSessionSnapshot;
   private clipboard: CRDTElement[] = [];
+  private replayData: { baseSnapshot: CRDTElement[]; ops: CRDTOp[] } | null = null;
+  private replayElements: CRDTElement[] | null = null;
 
   constructor(options?: {
     syncPort?: BoardSyncPort;
@@ -129,6 +143,16 @@ export class BoardSession {
       fillEnabled: false,
       strokeWidth: 3,
       locked: false,
+      timeTravel: {
+        active: false,
+        loading: false,
+        playing: false,
+        speed: 1,
+        opIndex: 0,
+        totalOps: 0,
+        projectedHash: initialHash,
+        lastOp: null,
+      },
     };
 
     this.mount();
@@ -337,10 +361,19 @@ export class BoardSession {
   setStrokeColor(color: string): void {
     const nextFill = this.state.fillEnabled ? `${color}26` : this.state.fillColor;
     this.patchState({ strokeColor: color, fillColor: nextFill });
-    if (this.state.selectedIds.length > 0 && !this.state.locked) {
-      const patch: Record<string, unknown> = { stroke: color };
-      if (this.state.fillEnabled) patch['fill'] = `${color}26`;
-      this.updateSelectedProps(patch);
+    if (this.state.selectedIds.length > 0 && !this.state.locked && !this.state.timeTravel.active) {
+      const bid = `color-${Date.now()}`;
+      for (const id of this.state.selectedIds) {
+        const el = this.store.getElement(id);
+        if (!el) continue;
+        if (el.kind === 'arch_node') {
+          this.store.updateElementProps(id, { accentColor: color }, { batchId: bid });
+        } else {
+          const patch: Record<string, unknown> = { stroke: color };
+          if (this.state.fillEnabled) patch['fill'] = `${color}26`;
+          this.store.updateElementProps(id, patch, { batchId: bid });
+        }
+      }
     }
   }
 
@@ -562,6 +595,115 @@ export class BoardSession {
     this.store.deleteElements(ids, { batchId: `clear-${Date.now()}` });
     this.patchState({ selectedIds: [] });
     this.showToast('Board cleared (Ctrl+Z to undo)');
+  }
+
+  getRenderElements(): CRDTElement[] {
+    if (this.state.timeTravel.active && this.replayElements) {
+      return this.replayElements;
+    }
+    return this.store.getElements();
+  }
+
+  async enterTimeTravel(): Promise<void> {
+    this.patchState({
+      selectedIds: [],
+      activeTextEdit: null,
+      archDrawerOpen: false,
+      activeTool: 'select',
+      timeTravel: {
+        ...this.state.timeTravel,
+        active: true,
+        loading: true,
+        playing: false,
+      },
+    });
+
+    const payload = this.syncPort.fetchHistory
+      ? await this.syncPort.fetchHistory()
+      : { baseSnapshot: [], ops: [...this.store.getOpLog()], latestSeq: 0 };
+
+    if (!this.state.timeTravel.active) return; // exited while loading
+
+    this.replayData = {
+      baseSnapshot: payload.baseSnapshot,
+      ops: payload.ops,
+    };
+    const total = payload.ops.length;
+    const projected = projectOpsAt(payload.ops, total, payload.baseSnapshot);
+    this.replayElements = projected.elements;
+
+    this.patchState({
+      timeTravel: {
+        active: true,
+        loading: false,
+        playing: false,
+        speed: this.state.timeTravel.speed,
+        opIndex: total,
+        totalOps: total,
+        projectedHash: projected.hash,
+        lastOp: projected.lastOp,
+      },
+    });
+  }
+
+  setTimeTravelIndex(index: number): void {
+    if (!this.state.timeTravel.active || !this.replayData) return;
+    const clamped = Math.max(0, Math.min(Math.floor(index), this.replayData.ops.length));
+    const projected = projectOpsAt(
+      this.replayData.ops,
+      clamped,
+      this.replayData.baseSnapshot,
+    );
+    this.replayElements = projected.elements;
+    this.patchState({
+      timeTravel: {
+        ...this.state.timeTravel,
+        opIndex: clamped,
+        totalOps: this.replayData.ops.length,
+        projectedHash: projected.hash,
+        lastOp: projected.lastOp,
+      },
+    });
+  }
+
+  toggleTimeTravelPlay(): void {
+    const tt = this.state.timeTravel;
+    if (!tt.active || tt.loading || tt.totalOps === 0) return;
+    if (!tt.playing && tt.opIndex >= tt.totalOps) {
+      this.setTimeTravelIndex(0);
+    }
+    this.patchState({
+      timeTravel: {
+        ...this.state.timeTravel,
+        playing: !tt.playing,
+      },
+    });
+  }
+
+  setTimeTravelSpeed(speed: 1 | 2 | 5): void {
+    this.patchState({
+      timeTravel: {
+        ...this.state.timeTravel,
+        speed,
+      },
+    });
+  }
+
+  exitTimeTravel(): void {
+    this.replayData = null;
+    this.replayElements = null;
+    this.patchState({
+      timeTravel: {
+        active: false,
+        loading: false,
+        playing: false,
+        speed: this.state.timeTravel.speed,
+        opIndex: 0,
+        totalOps: 0,
+        projectedHash: this.state.boardHash,
+        lastOp: null,
+      },
+    });
   }
 
   private applyThemeAttribute(theme: ThemeMode): void {
