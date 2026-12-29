@@ -95,7 +95,7 @@ type DragMode =
     }
   | {
       kind: 'draw-shape';
-      tool: 'rect' | 'ellipse' | 'diamond' | 'frame' | 'line';
+      tool: 'rect' | 'round' | 'ellipse' | 'triangle' | 'diamond' | 'star' | 'frame' | 'line';
       startWorld: Point;
       currentWorld: Point;
     }
@@ -371,6 +371,11 @@ export class CanvasInteractionController {
 
     if (e.button !== 0) return;
 
+    if (snap.locked && tool !== 'select') {
+      this.session.showToast('Board is locked — unlock to edit');
+      return;
+    }
+
     if (tool === 'eraser') {
       const batchId = makeId('erase');
       this.drag = { kind: 'erase', batchId, trail: [world] };
@@ -384,8 +389,8 @@ export class CanvasInteractionController {
 
     if (tool === 'pen' || tool === 'highlighter') {
       const isHighlighter = tool === 'highlighter';
-      const color = isHighlighter ? '#f2a20c' : snap.strokeColor;
-      const strokeWidth = isHighlighter ? 18 : 3;
+      const color = isHighlighter ? '#ffe45c' : snap.strokeColor;
+      const strokeWidth = isHighlighter ? Math.max(14, snap.strokeWidth * 2.4) : snap.strokeWidth;
       this.drag = {
         kind: 'freehand',
         points: [[world.x, world.y]],
@@ -404,7 +409,16 @@ export class CanvasInteractionController {
       return;
     }
 
-    if (tool === 'rect' || tool === 'ellipse' || tool === 'diamond' || tool === 'frame' || tool === 'line') {
+    if (
+      tool === 'rect' ||
+      tool === 'round' ||
+      tool === 'ellipse' ||
+      tool === 'triangle' ||
+      tool === 'diamond' ||
+      tool === 'star' ||
+      tool === 'frame' ||
+      tool === 'line'
+    ) {
       this.drag = {
         kind: 'draw-shape',
         tool,
@@ -529,7 +543,7 @@ export class CanvasInteractionController {
     const hitTol = 10 / this.camera.zoom;
     const selectedIds = snap.selectedIds;
 
-    if (selectedIds.length === 1) {
+    if (!snap.locked && selectedIds.length === 1) {
       const el = this.session.store.getElement(selectedIds[0]!);
       if (el && !el.deleted.value) {
         if (el.kind === 'arrow') {
@@ -596,7 +610,7 @@ export class CanvasInteractionController {
           }
         }
       }
-    } else if (selectedIds.length > 1) {
+    } else if (!snap.locked && selectedIds.length > 1) {
       const elements = selectedIds
         .map((id) => this.spatialIndex.getElementMap().get(id))
         .filter((el): el is CRDTElement => el !== undefined);
@@ -656,6 +670,11 @@ export class CanvasInteractionController {
       nextSelection = [hit.id];
     }
     this.session.setSelectedIds(nextSelection);
+
+    if (snap.locked) {
+      this.session.showToast('Board is locked — unlock to move items');
+      return;
+    }
 
     this.drag = {
       kind: 'move',
@@ -965,27 +984,30 @@ export class CanvasInteractionController {
             endArrow: false,
             animated: false,
             stroke: snap.strokeColor,
-            strokeWidth: 2.5,
+            strokeWidth: snap.strokeWidth,
             strokeStyle: 'solid',
           },
         });
         this.session.setSelectedIds([id]);
       } else {
-        const w = rawW < 10 && rawH < 10 ? (drag.tool === 'frame' ? 420 : 160) : Math.max(24, rawW);
+        const w = rawW < 10 && rawH < 10 ? (drag.tool === 'frame' ? 420 : 140) : Math.max(24, rawW);
         const h = rawW < 10 && rawH < 10 ? (drag.tool === 'frame' ? 280 : 100) : Math.max(24, rawH);
+        const elementKind = drag.tool === 'round' ? 'rect' : drag.tool;
         const id = makeId(drag.tool);
+        const activeFill = snap.fillEnabled ? `${snap.strokeColor}26` : 'transparent';
         this.session.store.createElement({
           id,
-          kind: drag.tool,
+          kind: elementKind,
           props: {
             x,
             y,
             width: w,
             height: h,
             rotation: 0,
-            stroke: drag.tool === 'frame' ? '#656b92' : snap.strokeColor,
-            fill: drag.tool === 'frame' ? 'transparent' : snap.fillColor,
-            strokeWidth: 2,
+            cornerRadius: drag.tool === 'round' ? 16 : 0,
+            stroke: drag.tool === 'frame' ? '#5a5e8a' : snap.strokeColor,
+            fill: drag.tool === 'frame' ? 'transparent' : activeFill,
+            strokeWidth: drag.tool === 'frame' ? 1.5 : snap.strokeWidth,
             strokeStyle: 'solid',
             ...(drag.tool === 'frame' ? { title: 'Frame' } : { text: '' }),
           },
@@ -1034,7 +1056,7 @@ export class CanvasInteractionController {
     const hit = this.spatialIndex.hitTestPoint(world, 10 / this.camera.zoom);
     if (!hit) return;
 
-    if (hit.kind === 'sticky' || hit.kind === 'text' || hit.kind === 'rect' || hit.kind === 'ellipse' || hit.kind === 'diamond') {
+    if (hit.kind === 'sticky' || hit.kind === 'text' || hit.kind === 'rect' || hit.kind === 'ellipse' || hit.kind === 'diamond' || hit.kind === 'triangle' || hit.kind === 'star') {
       this.session.setActiveTextEdit({
         elementId: hit.id,
         field: 'text',
@@ -1156,8 +1178,11 @@ export class CanvasInteractionController {
       p: 'pen',
       m: 'highlighter',
       r: 'rect',
+      u: 'round',
       o: 'ellipse',
+      g: 'triangle',
       d: 'diamond',
+      w: 'star',
       l: 'line',
       s: 'sticky',
       t: 'text',

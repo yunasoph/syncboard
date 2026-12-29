@@ -62,4 +62,25 @@ describe('CanvasSpatialIndex (RBush R-tree)', () => {
     expect(index.hitTestPoint({ x: 180, y: 130 })?.id).toBe('svc');
     expect(index.hitTestPoint({ x: 0, y: 150 })?.id).toBe('vpc'); // border hits VPC
   });
+
+  it('hit-tests triangle and star polygons accurately', () => {
+    const store = new CRDTStore('poly-hit');
+    store.createElement({
+      id: 'tri',
+      kind: 'triangle',
+      props: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    store.createElement({
+      id: 'star',
+      kind: 'star',
+      props: { x: 200, y: 0, width: 100, height: 100 },
+    });
+
+    const index = new CanvasSpatialIndex();
+    index.rebuild(store.getElements());
+
+    expect(index.hitTestPoint({ x: 50, y: 75 })?.id).toBe('tri');
+    expect(index.hitTestPoint({ x: 5, y: 5 })).toBeNull();
+    expect(index.hitTestPoint({ x: 250, y: 55 })?.id).toBe('star');
+  });
 });

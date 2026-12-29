@@ -3,7 +3,7 @@ import { ARCH_NODE_MAP } from '../nodes/catalog';
 import type { AnchorPort, ArchNodeKind, ConnectorRouting, Point, StrokeStyle } from './types';
 
 export const STICKY_COLORS = [
-  '#ffe58a',
+  '#ffe45c',
   '#c7f9e8',
   '#ffd6d6',
   '#e5dbff',
@@ -11,14 +11,12 @@ export const STICKY_COLORS = [
 ] as const;
 
 export const STROKE_COLORS = [
-  '#1b2150',
-  '#4655f5',
-  '#0fae86',
-  '#ff6b6b',
-  '#f2a20c',
-  '#9b5cf6',
-  '#0ea5e9',
-  '#64748b',
+  '#1b1d4d',
+  '#c9324a',
+  '#3b82f6',
+  '#1f9d55',
+  '#e08a00',
+  '#8b45d6',
 ] as const;
 
 export const FILL_COLORS = [
@@ -31,6 +29,43 @@ export const FILL_COLORS = [
   '#e0f2fe',
   '#ffffff',
 ] as const;
+
+export function getStarVertices(x: number, y: number, width: number, height: number): Point[] {
+  const frac: readonly [number, number][] = [
+    [0.5, 0],
+    [0.62, 0.36],
+    [1, 0.38],
+    [0.7, 0.62],
+    [0.81, 1],
+    [0.5, 0.78],
+    [0.19, 1],
+    [0.3, 0.62],
+    [0, 0.38],
+    [0.38, 0.36],
+  ];
+  return frac.map(([fx, fy]) => ({ x: x + fx * width, y: y + fy * height }));
+}
+
+export function getTriangleVertices(x: number, y: number, width: number, height: number): Point[] {
+  return [
+    { x: x + width / 2, y },
+    { x: x + width, y: y + height },
+    { x, y: y + height },
+  ];
+}
+
+export function pointInPolygon(pt: Point, poly: readonly Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+    const pi = poly[i]!;
+    const pj = poly[j]!;
+    const intersect =
+      pi.y > pt.y !== pj.y > pt.y &&
+      pt.x < ((pj.x - pi.x) * (pt.y - pi.y)) / (pj.y - pi.y || 1e-9) + pi.x;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
 
 export function getProp<T>(el: CRDTElement, key: string, fallback: T): T {
   const reg = el.props[key];
@@ -133,7 +168,9 @@ export function canConnectTo(el: CRDTElement): boolean {
     el.kind === 'arch_node' ||
     el.kind === 'rect' ||
     el.kind === 'ellipse' ||
+    el.kind === 'triangle' ||
     el.kind === 'diamond' ||
+    el.kind === 'star' ||
     el.kind === 'sticky' ||
     el.kind === 'frame'
   );

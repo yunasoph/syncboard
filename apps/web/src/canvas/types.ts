@@ -23,15 +23,18 @@ export type ToolId =
   | 'pan'
   | 'pen'
   | 'highlighter'
-  | 'rect'
-  | 'ellipse'
-  | 'diamond'
+  | 'eraser'
   | 'line'
   | 'arrow'
-  | 'sticky'
+  | 'rect'
+  | 'round'
+  | 'ellipse'
+  | 'triangle'
+  | 'diamond'
+  | 'star'
   | 'text'
+  | 'sticky'
   | 'frame'
-  | 'eraser'
   | 'arch_node';
 
 export type ThemeMode = 'light' | 'dark';

@@ -15,6 +15,8 @@ import {
   getPoints,
   getProp,
   getRect,
+  getStarVertices,
+  getTriangleVertices,
   isArchContainer,
   rotatePoint,
 } from './elementModels';
@@ -35,7 +37,7 @@ export interface TransientPreview {
   freehandColor?: string;
   freehandWidth?: number;
   freehandHighlighter?: boolean;
-  shapeKind?: 'rect' | 'ellipse' | 'diamond' | 'frame' | 'line';
+  shapeKind?: 'rect' | 'round' | 'ellipse' | 'triangle' | 'diamond' | 'star' | 'frame' | 'line';
   shapeBounds?: Bounds;
   connector?: {
     start: Point;
@@ -74,31 +76,31 @@ function getArchPaths(kind: string): Path2D[] {
 function getThemeColors(theme: ThemeMode) {
   if (theme === 'dark') {
     return {
-      bg: '#12152e',
-      dot: 'rgba(163, 168, 208, 0.22)',
-      surface: '#1c2042',
-      surfaceSubtle: '#252a54',
+      bg: '#12152c',
+      dot: '#2c3159',
+      surface: '#171a36',
+      surfaceSubtle: '#202449',
       ink: '#eef0ff',
-      mute: '#a3a8d0',
-      line: '#313763',
-      blue: '#7d89ff',
-      blueSoft: 'rgba(125, 137, 255, 0.16)',
+      mute: '#9da3cc',
+      line: '#2b3058',
+      blue: '#6d63ff',
+      blueSoft: 'rgba(109, 99, 255, 0.18)',
       shadow: 'rgba(0, 0, 0, 0.45)',
-      frameBg: 'rgba(28, 32, 66, 0.45)',
+      frameBg: 'rgba(23, 26, 54, 0.45)',
     };
   }
   return {
-    bg: '#eef1fb',
-    dot: 'rgba(101, 107, 146, 0.28)',
+    bg: '#ffffff',
+    dot: '#cfd3e6',
     surface: '#ffffff',
-    surfaceSubtle: '#f4f6fc',
-    ink: '#1b2150',
-    mute: '#656b92',
-    line: '#dce0f1',
-    blue: '#4655f5',
-    blueSoft: 'rgba(70, 85, 245, 0.12)',
-    shadow: 'rgba(42, 51, 128, 0.14)',
-    frameBg: 'rgba(255, 255, 255, 0.58)',
+    surfaceSubtle: '#f2f4fb',
+    ink: '#1b1d4d',
+    mute: '#5a5e8a',
+    line: '#d9dcea',
+    blue: '#4438d6',
+    blueSoft: 'rgba(68, 56, 214, 0.11)',
+    shadow: 'rgba(27, 29, 77, 0.12)',
+    frameBg: 'rgba(247, 248, 252, 0.65)',
   };
 }
 
@@ -525,7 +527,13 @@ function renderElement(
   if (strokeStyle === 'dashed') ctx.setLineDash([7, 5]);
 
   if (el.kind === 'rect') {
-    drawRoundedRect(ctx, x, y, width, height, 10);
+    const cornerRadius = Number(getProp(el, 'cornerRadius', 0));
+    if (cornerRadius > 0) {
+      drawRoundedRect(ctx, x, y, width, height, cornerRadius);
+    } else {
+      ctx.beginPath();
+      ctx.rect(x, y, width, height);
+    }
   } else if (el.kind === 'ellipse') {
     ctx.beginPath();
     ctx.ellipse(cx, cy, width / 2, height / 2, 0, 0, Math.PI * 2);
@@ -535,6 +543,21 @@ function renderElement(
     ctx.lineTo(x + width, cy);
     ctx.lineTo(cx, y + height);
     ctx.lineTo(x, cy);
+    ctx.closePath();
+  } else if (el.kind === 'triangle') {
+    const pts = getTriangleVertices(x, y, width, height);
+    ctx.beginPath();
+    ctx.moveTo(pts[0]!.x, pts[0]!.y);
+    ctx.lineTo(pts[1]!.x, pts[1]!.y);
+    ctx.lineTo(pts[2]!.x, pts[2]!.y);
+    ctx.closePath();
+  } else if (el.kind === 'star') {
+    const pts = getStarVertices(x, y, width, height);
+    ctx.beginPath();
+    ctx.moveTo(pts[0]!.x, pts[0]!.y);
+    for (let i = 1; i < pts.length; i += 1) {
+      ctx.lineTo(pts[i]!.x, pts[i]!.y);
+    }
     ctx.closePath();
   }
 
@@ -893,8 +916,13 @@ export class CanvasRenderer {
       ctx.strokeStyle = palette.blue;
       ctx.fillStyle = palette.blueSoft;
       ctx.lineWidth = 2 / zoom;
-      if (preview.shapeKind === 'rect' || preview.shapeKind === 'frame') {
-        drawRoundedRect(ctx, x, y, w, h, 10);
+      if (preview.shapeKind === 'rect') {
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.fill();
+        ctx.stroke();
+      } else if (preview.shapeKind === 'round' || preview.shapeKind === 'frame') {
+        drawRoundedRect(ctx, x, y, w, h, 14);
         ctx.fill();
         ctx.stroke();
       } else if (preview.shapeKind === 'ellipse') {
@@ -908,6 +936,25 @@ export class CanvasRenderer {
         ctx.lineTo(x + w, y + h / 2);
         ctx.lineTo(x + w / 2, y + h);
         ctx.lineTo(x, y + h / 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (preview.shapeKind === 'triangle') {
+        const pts = getTriangleVertices(x, y, w, h);
+        ctx.beginPath();
+        ctx.moveTo(pts[0]!.x, pts[0]!.y);
+        ctx.lineTo(pts[1]!.x, pts[1]!.y);
+        ctx.lineTo(pts[2]!.x, pts[2]!.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (preview.shapeKind === 'star') {
+        const pts = getStarVertices(x, y, w, h);
+        ctx.beginPath();
+        ctx.moveTo(pts[0]!.x, pts[0]!.y);
+        for (let i = 1; i < pts.length; i += 1) {
+          ctx.lineTo(pts[i]!.x, pts[i]!.y);
+        }
         ctx.closePath();
         ctx.fill();
         ctx.stroke();

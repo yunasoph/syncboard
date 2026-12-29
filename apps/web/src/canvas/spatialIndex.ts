@@ -6,7 +6,10 @@ import {
   getPoints,
   getProp,
   getRect,
+  getStarVertices,
+  getTriangleVertices,
   isArchContainer,
+  pointInPolygon,
   rotatePoint,
   worldToLocalPoint,
 } from './elementModels';
@@ -320,6 +323,26 @@ export class CanvasSpatialIndex {
       const nx = Math.abs(local.x - (x + width / 2)) / rx;
       const ny = Math.abs(local.y - (y + height / 2)) / ry;
       return nx + ny <= 1;
+    }
+
+    if (el.kind === 'triangle') {
+      const poly = getTriangleVertices(
+        x - tolerance * 0.25,
+        y - tolerance * 0.25,
+        width + tolerance * 0.5,
+        height + tolerance * 0.5,
+      );
+      return pointInPolygon(local, poly);
+    }
+
+    if (el.kind === 'star') {
+      const poly = getStarVertices(
+        x - tolerance * 0.25,
+        y - tolerance * 0.25,
+        width + tolerance * 0.5,
+        height + tolerance * 0.5,
+      );
+      return pointInPolygon(local, poly);
     }
 
     return (

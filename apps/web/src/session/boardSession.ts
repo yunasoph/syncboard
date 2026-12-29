@@ -1,5 +1,11 @@
 import { CRDTStore, type CRDTElement } from '@syncboard/crdt';
-import { LocalStandaloneAdapter, seedStarterRateLimiter } from '../adapters/localStandaloneAdapter';
+import {
+  LocalStandaloneAdapter,
+  seedStarterRateLimiter,
+  seedTemplateBrainstorming,
+  seedTemplateKanban,
+  seedTemplateSimpleFlow,
+} from '../adapters/localStandaloneAdapter';
 import { seedStressTestElements } from '../canvas/stressSeed';
 import type {
   ActiveTextEdit,
@@ -9,10 +15,12 @@ import type {
   ThemeMode,
   ToolId,
 } from '../canvas/types';
+import type { RoomStarterKind } from '../ports/appPorts';
 import type { BoardSyncPort, BoardSyncStatus } from '../ports/boardSyncPort';
 
 export interface BoardSessionSnapshot {
   title: string;
+  roomCode: string;
   boardHash: string;
   shortHash: string;
   elementCount: number;
@@ -31,6 +39,9 @@ export interface BoardSessionSnapshot {
   telemetry: RenderTelemetry;
   strokeColor: string;
   fillColor: string;
+  fillEnabled: boolean;
+  strokeWidth: number;
+  locked: boolean;
 }
 
 const THEME_STORAGE_KEY = 'syncboard:theme:v1';
@@ -41,9 +52,6 @@ function readInitialTheme(): ThemeMode {
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // Ignore storage access errors.
-  }
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
-    return 'dark';
   }
   return 'light';
 }
@@ -56,32 +64,50 @@ function createClientId(): string {
 export class BoardSession {
   readonly store: CRDTStore;
   readonly syncPort: BoardSyncPort;
+  readonly roomCode: string;
 
   private readonly uiListeners = new Set<() => void>();
   private unsubStore: (() => void) | null = null;
   private unsubStatus: (() => void) | null = null;
   private fitCallback: (() => void) | null = null;
   private cameraCallback: ((camera: Camera) => void) | null = null;
+  private toastCallback: ((msg: string) => void) | null = null;
   private currentCamera: Camera = { offsetX: 0, offsetY: 0, zoom: 1 };
 
   private state: BoardSessionSnapshot;
   private clipboard: CRDTElement[] = [];
 
-  constructor(syncPort?: BoardSyncPort) {
+  constructor(options?: {
+    syncPort?: BoardSyncPort;
+    roomCode?: string;
+    title?: string;
+    starter?: RoomStarterKind;
+    onToast?: (msg: string) => void;
+  }) {
+    this.roomCode = (options?.roomCode ?? 'SYNC-3KQ8M').toUpperCase();
+    this.toastCallback = options?.onToast ?? null;
     this.store = new CRDTStore(createClientId());
-    this.syncPort = syncPort ?? new LocalStandaloneAdapter();
+    this.syncPort =
+      options?.syncPort ??
+      new LocalStandaloneAdapter({
+        roomCode: this.roomCode,
+        title: options?.title,
+        starter: options?.starter,
+      });
     this.syncPort.connect(this.store);
 
     const initialTitle =
-      this.syncPort instanceof LocalStandaloneAdapter
+      options?.title ??
+      (this.syncPort instanceof LocalStandaloneAdapter
         ? this.syncPort.getInitialTitle()
-        : 'Untitled board';
+        : 'Untitled board');
     const initialHash = this.store.getBoardHash();
     const initialTheme = readInitialTheme();
     this.applyThemeAttribute(initialTheme);
 
     this.state = {
       title: initialTitle,
+      roomCode: this.roomCode,
       boardHash: initialHash,
       shortHash: initialHash.slice(0, 8),
       elementCount: this.store.getElements().length,
@@ -98,8 +124,11 @@ export class BoardSession {
       shortcutsOpen: false,
       activeTextEdit: null,
       telemetry: { fps: 60, visibleCount: 0, totalCount: 0, frameTimeMs: 0 },
-      strokeColor: '#4655f5',
+      strokeColor: '#1b1d4d',
       fillColor: 'transparent',
+      fillEnabled: false,
+      strokeWidth: 3,
+      locked: false,
     };
 
     this.mount();
@@ -141,6 +170,14 @@ export class BoardSession {
     this.syncPort.disconnect();
   }
 
+  setToastHandler(handler: ((msg: string) => void) | null): void {
+    this.toastCallback = handler;
+  }
+
+  showToast(msg: string): void {
+    this.toastCallback?.(msg);
+  }
+
   getSnapshot = (): BoardSessionSnapshot => this.state;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -164,6 +201,14 @@ export class BoardSession {
     if (Math.abs(camera.zoom - this.state.zoom) > 0.002) {
       this.patchState({ zoom: camera.zoom });
     }
+  }
+
+  flyToWorldPoint(worldX: number, worldY: number, zoom: number, viewW: number, viewH: number): void {
+    this.cameraCallback?.({
+      zoom,
+      offsetX: viewW / 2 - worldX * zoom,
+      offsetY: viewH / 2 - worldY * zoom,
+    });
   }
 
   zoomBy(factor: number, viewportWidth: number, viewportHeight: number): void {
@@ -203,6 +248,12 @@ export class BoardSession {
     this.patchState({ title: cleaned });
   }
 
+  toggleLocked(): void {
+    const next = !this.state.locked;
+    this.patchState({ locked: next });
+    this.showToast(next ? 'Board locked' : 'Board unlocked');
+  }
+
   setTool(tool: ToolId): void {
     this.patchState({
       activeTool: tool,
@@ -214,7 +265,11 @@ export class BoardSession {
     const nextOpen = !this.state.archDrawerOpen;
     this.patchState({
       archDrawerOpen: nextOpen,
-      activeTool: nextOpen ? 'arch_node' : this.state.activeTool === 'arch_node' ? 'select' : this.state.activeTool,
+      activeTool: nextOpen
+        ? 'arch_node'
+        : this.state.activeTool === 'arch_node'
+          ? 'select'
+          : this.state.activeTool,
     });
   }
 
@@ -226,6 +281,10 @@ export class BoardSession {
   }
 
   pickArchNodeKind(kind: ArchNodeKind): void {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return;
+    }
     this.patchState({
       activeArchKind: kind,
       activeTool: 'arch_node',
@@ -275,6 +334,33 @@ export class BoardSession {
     this.emitUi();
   }
 
+  setStrokeColor(color: string): void {
+    const nextFill = this.state.fillEnabled ? `${color}26` : this.state.fillColor;
+    this.patchState({ strokeColor: color, fillColor: nextFill });
+    if (this.state.selectedIds.length > 0 && !this.state.locked) {
+      const patch: Record<string, unknown> = { stroke: color };
+      if (this.state.fillEnabled) patch['fill'] = `${color}26`;
+      this.updateSelectedProps(patch);
+    }
+  }
+
+  toggleFill(): void {
+    const next = !this.state.fillEnabled;
+    const fillVal = next ? `${this.state.strokeColor}26` : 'transparent';
+    this.patchState({ fillEnabled: next, fillColor: fillVal });
+    if (this.state.selectedIds.length > 0 && !this.state.locked) {
+      this.updateSelectedProps({ fill: fillVal });
+    }
+  }
+
+  setStrokeWidth(width: number): void {
+    const clamped = Math.max(1, Math.min(14, width));
+    this.patchState({ strokeWidth: clamped });
+    if (this.state.selectedIds.length > 0 && !this.state.locked) {
+      this.updateSelectedProps({ strokeWidth: clamped }, `sw-${Date.now()}`);
+    }
+  }
+
   setDefaultColors(strokeColor?: string, fillColor?: string): void {
     this.patchState({
       strokeColor: strokeColor ?? this.state.strokeColor,
@@ -283,20 +369,33 @@ export class BoardSession {
   }
 
   undo(): void {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return;
+    }
     this.store.undo();
   }
 
   redo(): void {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return;
+    }
     this.store.redo();
   }
 
   deleteSelection(): void {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return;
+    }
     if (this.state.selectedIds.length === 0) return;
     this.store.deleteElements(this.state.selectedIds);
     this.patchState({ selectedIds: [] });
   }
 
   bringSelectionToFront(): void {
+    if (this.state.locked) return;
     const batchId = `front-${Date.now()}`;
     for (const id of this.state.selectedIds) {
       this.store.bringToFront(id, { batchId });
@@ -304,6 +403,7 @@ export class BoardSession {
   }
 
   sendSelectionToBack(): void {
+    if (this.state.locked) return;
     const batchId = `back-${Date.now()}`;
     for (const id of [...this.state.selectedIds].reverse()) {
       this.store.sendToBack(id, { batchId });
@@ -320,6 +420,10 @@ export class BoardSession {
   }
 
   pasteClipboard(offset = 28): string[] {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return [];
+    }
     if (this.clipboard.length === 0) return [];
     const batchId = `paste-${Date.now()}`;
     const idMap = new Map<string, string>();
@@ -364,12 +468,7 @@ export class BoardSession {
         props['y'] = Number(props['y'] ?? 0) + offset;
       }
 
-      this.store.createElement({
-        id: nextId,
-        kind: el.kind,
-        props,
-        batchId,
-      });
+      this.store.createElement({ id: nextId, kind: el.kind, props, batchId });
     }
 
     this.patchState({ selectedIds: newIds });
@@ -389,11 +488,51 @@ export class BoardSession {
   }
 
   updateSelectedProps(patch: Record<string, unknown>, batchId?: string): void {
+    if (this.state.locked) {
+      this.showToast('Board is locked — unlock to edit');
+      return;
+    }
     if (this.state.selectedIds.length === 0) return;
     const bid = batchId ?? `props-${Date.now()}`;
     for (const id of this.state.selectedIds) {
       this.store.updateElementProps(id, patch, { batchId: bid });
     }
+  }
+
+  insertTemplate(kind: 'brainstorming' | 'kanban' | 'flow' | 'rate-limiter' | 'stress-1500'): void {
+    if (this.state.locked) {
+      this.showToast('Unlock the board first');
+      return;
+    }
+    if (kind === 'brainstorming') {
+      seedTemplateBrainstorming(this.store);
+      this.showToast('Inserted brainstorming template');
+    } else if (kind === 'kanban') {
+      seedTemplateKanban(this.store);
+      this.showToast('Inserted Kanban template');
+    } else if (kind === 'flow') {
+      seedTemplateSimpleFlow(this.store);
+      this.showToast('Inserted simple flow template');
+    } else if (kind === 'rate-limiter') {
+      this.loadRateLimiterStarter();
+      this.showToast('Loaded rate limiter architecture');
+      return;
+    } else if (kind === 'stress-1500') {
+      this.seedStress1500();
+      this.showToast('Seeded 1,500 mixed objects');
+      return;
+    }
+    this.fitToContent();
+  }
+
+  generateDiagramFromPrompt(prompt: string): void {
+    if (this.state.locked) {
+      this.showToast('Unlock the board first');
+      return;
+    }
+    seedTemplateSimpleFlow(this.store, prompt, true);
+    this.fitToContent();
+    this.showToast('Generated editable diagram on board');
   }
 
   seedStress1500(): void {
@@ -403,23 +542,26 @@ export class BoardSession {
     });
     seedStressTestElements(this.store, 1500);
     this.patchState({ showPerfHud: true, selectedIds: [] });
-    this.setTitle('Stress test · 1,500 objects');
     this.fitToContent();
   }
 
   loadRateLimiterStarter(): void {
     this.store.loadSnapshot([], { clearHistory: true });
-    const title = seedStarterRateLimiter(this.store);
+    seedStarterRateLimiter(this.store);
     this.patchState({ selectedIds: [], showPerfHud: false });
-    this.setTitle(title);
     this.fitToContent();
   }
 
   clearBoard(): void {
+    if (this.state.locked) {
+      this.showToast('Unlock the board first');
+      return;
+    }
     const ids = this.store.getElements().map((e) => e.id);
     if (ids.length === 0) return;
     this.store.deleteElements(ids, { batchId: `clear-${Date.now()}` });
     this.patchState({ selectedIds: [] });
+    this.showToast('Board cleared (Ctrl+Z to undo)');
   }
 
   private applyThemeAttribute(theme: ThemeMode): void {
