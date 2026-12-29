@@ -58,8 +58,8 @@ export class BoardSession {
   readonly syncPort: BoardSyncPort;
 
   private readonly uiListeners = new Set<() => void>();
-  private readonly unsubStore: () => void;
-  private readonly unsubStatus: () => void;
+  private unsubStore: (() => void) | null = null;
+  private unsubStatus: (() => void) | null = null;
   private fitCallback: (() => void) | null = null;
   private cameraCallback: ((camera: Camera) => void) | null = null;
   private currentCamera: Camera = { offsetX: 0, offsetY: 0, zoom: 1 };
@@ -102,31 +102,42 @@ export class BoardSession {
       fillColor: 'transparent',
     };
 
-    this.unsubStore = this.store.subscribe((ops, source) => {
-      if (source === 'local' || source === 'undo' || source === 'redo') {
-        this.syncPort.publishLocalOps(ops);
-      }
-      const nextHash = this.store.getBoardHash();
-      const liveIds = new Set(this.store.getElements().map((e) => e.id));
-      const prunedSelection = this.state.selectedIds.filter((id) => liveIds.has(id));
-      this.patchState({
-        boardHash: nextHash,
-        shortHash: nextHash.slice(0, 8),
-        elementCount: liveIds.size,
-        canUndo: this.store.canUndo(),
-        canRedo: this.store.canRedo(),
-        selectedIds: prunedSelection,
-      });
-    });
+    this.mount();
+  }
 
-    this.unsubStatus = this.syncPort.subscribeStatus((syncStatus) => {
-      this.patchState({ syncStatus });
-    });
+  mount(): void {
+    this.syncPort.connect(this.store);
+    if (!this.unsubStore) {
+      this.unsubStore = this.store.subscribe((ops, source) => {
+        if (source === 'local' || source === 'undo' || source === 'redo') {
+          this.syncPort.publishLocalOps(ops);
+        }
+        const nextHash = this.store.getBoardHash();
+        const liveIds = new Set(this.store.getElements().map((e) => e.id));
+        const prunedSelection = this.state.selectedIds.filter((id) => liveIds.has(id));
+        this.patchState({
+          boardHash: nextHash,
+          shortHash: nextHash.slice(0, 8),
+          elementCount: liveIds.size,
+          canUndo: this.store.canUndo(),
+          canRedo: this.store.canRedo(),
+          selectedIds: prunedSelection,
+        });
+      });
+    }
+
+    if (!this.unsubStatus) {
+      this.unsubStatus = this.syncPort.subscribeStatus((syncStatus) => {
+        this.patchState({ syncStatus });
+      });
+    }
   }
 
   destroy(): void {
-    this.unsubStore();
-    this.unsubStatus();
+    this.unsubStore?.();
+    this.unsubStore = null;
+    this.unsubStatus?.();
+    this.unsubStatus = null;
     this.syncPort.disconnect();
   }
 

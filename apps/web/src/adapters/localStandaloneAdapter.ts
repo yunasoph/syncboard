@@ -23,7 +23,7 @@ export function seedStarterRateLimiter(store: CRDTStore): string {
       archKind: 'vpc_group',
       x: 220,
       y: 26,
-      width: 580,
+      width: 636,
       height: 360,
       label: 'Production VPC',
       techTag: 'Private Subnet',
@@ -64,7 +64,7 @@ export function seedStarterRateLimiter(store: CRDTStore): string {
     {
       id: 'node-limiter',
       archKind: 'microservice',
-      x: 556,
+      x: 612,
       y: 120,
       label: 'Limiter Service',
       techTag: 'Node.js 22',
@@ -84,7 +84,7 @@ export function seedStarterRateLimiter(store: CRDTStore): string {
     {
       id: 'node-redis',
       archKind: 'redis_cache',
-      x: 556,
+      x: 612,
       y: 278,
       label: 'Redis Cache',
       techTag: 'Sliding Window',
@@ -243,6 +243,9 @@ export class LocalStandaloneAdapter implements BoardSyncPort {
 
   connect(store: CRDTStore): void {
     this.store = store;
+    if (store.getElements().length > 0) {
+      return;
+    }
     const loaded = this.tryLoadDraft();
     if (loaded) {
       this.title = loaded.title;

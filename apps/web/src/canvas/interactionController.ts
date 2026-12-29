@@ -345,7 +345,12 @@ export class CanvasInteractionController {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (this.session.getSnapshot().activeTextEdit) {
-      this.session.setActiveTextEdit(null);
+      // Blur the active inline textarea so its onBlur commits text before handling the canvas click.
+      const active = document.activeElement;
+      if (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) {
+        active.blur();
+      }
+      return;
     }
 
     const screen = this.getLocalPointer(e);
@@ -416,6 +421,7 @@ export class CanvasInteractionController {
     }
 
     if (tool === 'sticky') {
+      e.preventDefault();
       const id = makeId('sticky');
       const noteColor = STICKY_COLORS[this.stickyColorIdx % STICKY_COLORS.length]!;
       this.stickyColorIdx += 1;
@@ -439,6 +445,7 @@ export class CanvasInteractionController {
     }
 
     if (tool === 'text') {
+      e.preventDefault();
       const id = makeId('text');
       this.session.store.createElement({
         id,

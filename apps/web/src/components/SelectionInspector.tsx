@@ -180,7 +180,7 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
               value={arch.label}
               onChange={(e) => session.updateSelectedProps({ label: e.target.value }, `arch-lbl-${single.id}`)}
               placeholder="Node label"
-              className="h-7 w-28 rounded-lg border px-2 text-xs outline-none"
+              className="h-7 w-36 rounded-lg border px-2 text-xs outline-none"
               style={{
                 background: 'var(--sb-surface-subtle)',
                 borderColor: 'var(--sb-line)',
@@ -192,7 +192,7 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
               value={arch.techTag}
               onChange={(e) => session.updateSelectedProps({ techTag: e.target.value }, `arch-tag-${single.id}`)}
               placeholder="Tech tag"
-              className="h-7 w-24 rounded-lg border px-2 text-xs outline-none"
+              className="h-7 w-32 rounded-lg border px-2 text-xs outline-none"
               style={{
                 background: 'var(--sb-surface-subtle)',
                 borderColor: 'var(--sb-line)',
@@ -204,7 +204,7 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
               value={arch.metric}
               onChange={(e) => session.updateSelectedProps({ metric: e.target.value }, `arch-met-${single.id}`)}
               placeholder="Metric"
-              className="font-mono-tab h-7 w-20 rounded-lg border px-2 text-xs outline-none"
+              className="font-mono-tab h-7 w-28 rounded-lg border px-2 text-xs outline-none"
               style={{
                 background: 'var(--sb-surface-subtle)',
                 borderColor: 'var(--sb-line)',

@@ -83,7 +83,7 @@ export function ShortcutsModal({ open, session }: ShortcutsModalProps) {
                 {group.items.map(([label, keys]) => (
                   <div
                     key={label}
-                    className="flex items-center justify-between rounded-lg px-2 py-1 text-[13px]"
+                    className="flex items-center justify-between gap-4 rounded-lg px-2.5 py-1.5 text-[13px]"
                     style={{ background: 'var(--sb-surface-subtle)' }}
                   >
                     <span>{label}</span>

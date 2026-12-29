@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { worldToScreen } from '../canvas/camera';
 import { resolveConnector } from '../canvas/connectors';
 import { getRect } from '../canvas/elementModels';
@@ -12,9 +12,13 @@ interface InlineTextEditorProps {
 export function InlineTextEditor({ session, snapshot }: InlineTextEditorProps) {
   const edit = snapshot.activeTextEdit;
   const [value, setValue] = useState(edit?.initialValue ?? '');
+  const cancelledRef = useRef(false);
+  const committedRef = useRef(false);
 
   useEffect(() => {
     setValue(edit?.initialValue ?? '');
+    cancelledRef.current = false;
+    committedRef.current = false;
   }, [edit?.elementId, edit?.field, edit?.initialValue]);
 
   if (!edit) return null;
@@ -46,6 +50,8 @@ export function InlineTextEditor({ session, snapshot }: InlineTextEditorProps) {
   }
 
   const commit = () => {
+    if (cancelledRef.current || committedRef.current) return;
+    committedRef.current = true;
     session.store.updateElementProps(edit.elementId, { [edit.field]: value });
     session.setActiveTextEdit(null);
   };
@@ -58,8 +64,12 @@ export function InlineTextEditor({ session, snapshot }: InlineTextEditorProps) {
       onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
+          cancelledRef.current = true;
           session.setActiveTextEdit(null);
-        } else if (e.key === 'Enter' && !e.shiftKey && el.kind !== 'sticky') {
+        } else if (
+          e.key === 'Enter' &&
+          ((e.ctrlKey || e.metaKey) || (!e.shiftKey && el.kind !== 'sticky'))
+        ) {
           e.preventDefault();
           commit();
         }

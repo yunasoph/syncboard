@@ -24,6 +24,7 @@ export function App() {
   }, [session]);
 
   useEffect(() => {
+    session.mount();
     return () => {
       session.destroy();
     };

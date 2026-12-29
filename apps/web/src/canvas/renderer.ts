@@ -243,6 +243,7 @@ function renderElement(
   zoom: number,
   dashOffset: number,
   hideText: boolean,
+  disableShadows: boolean,
 ): boolean {
   const lowDetail = zoom < 0.32;
 
@@ -378,7 +379,7 @@ function renderElement(
       return false;
     }
 
-    if (!lowDetail) {
+    if (!lowDetail && !disableShadows) {
       ctx.shadowColor = palette.shadow;
       ctx.shadowBlur = 18;
       ctx.shadowOffsetY = 6;
@@ -440,7 +441,7 @@ function renderElement(
     const color = getProp<string>(el, 'noteColor', '#ffe58a');
     const text = getProp<string>(el, 'text', '');
 
-    if (!lowDetail) {
+    if (!lowDetail && !disableShadows) {
       ctx.shadowColor = palette.shadow;
       ctx.shadowBlur = 16;
       ctx.shadowOffsetY = 6;
@@ -719,6 +720,7 @@ export class CanvasRenderer {
     const elementsById = opts.spatialIndex.getElementMap();
 
     let hasAnimated = false;
+    const disableShadows = visible.length > 180;
     // Render containers (frames/VPC) underneath standard items at equal z-bands
     for (const el of visible) {
       const animated = renderElement(
@@ -730,6 +732,7 @@ export class CanvasRenderer {
         camera.zoom,
         this.dashOffset,
         opts.editingElementId === el.id,
+        disableShadows,
       );
       if (animated) hasAnimated = true;
     }
