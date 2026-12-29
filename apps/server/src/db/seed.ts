@@ -1,7 +1,7 @@
-import { computeBoardHash, CRDTStore, type CRDTElement } from '@syncboard/crdt';
-import type { BoardDoc, ServerStorage } from './types.js';
+import { computeBoardHash, CRDTStore, type CRDTElement, type CRDTOp } from '@syncboard/crdt';
+import type { BoardDoc, BoardOpDoc, ServerStorage } from './types.js';
 
-export function buildRateLimiterSnapshot(): CRDTElement[] {
+export function buildRateLimiterData(): { elements: CRDTElement[]; ops: CRDTOp[] } {
   const store = new CRDTStore('seed-server', { now: () => 1_700_000_000_000 });
   const batchId = 'starter-rate-limiter';
 
@@ -110,10 +110,17 @@ export function buildRateLimiterSnapshot(): CRDTElement[] {
     },
   });
 
-  return store.getSnapshot();
+  return {
+    elements: store.getSnapshot(),
+    ops: [...store.getOpLog()],
+  };
 }
 
-export function buildSprintSnapshot(): CRDTElement[] {
+export function buildRateLimiterSnapshot(): CRDTElement[] {
+  return buildRateLimiterData().elements;
+}
+
+export function buildSprintData(): { elements: CRDTElement[]; ops: CRDTOp[] } {
   const store = new CRDTStore('seed-sprint', { now: () => 1_700_000_000_000 });
   const batchId = 'starter-sprint';
   const cols = [
@@ -145,13 +152,25 @@ export function buildSprintSnapshot(): CRDTElement[] {
       props: { x: x + 16, y: 146, width: 178, height: 92, noteColor: '#ffe45c', text: c.card },
     });
   });
-  return store.getSnapshot();
+  return {
+    elements: store.getSnapshot(),
+    ops: [...store.getOpLog()],
+  };
+}
+
+export function buildSprintSnapshot(): CRDTElement[] {
+  return buildSprintData().elements;
 }
 
 export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<void> {
-  const demos: Array<{ slug: string; title: string; starter: 'rate-limiter' | 'sprint'; build: () => CRDTElement[] }> = [
-    { slug: 'SYNC-3KQ8M', title: 'Rate limiter architecture', starter: 'rate-limiter', build: buildRateLimiterSnapshot },
-    { slug: 'SYNC-7X29P', title: 'Sprint planning board', starter: 'sprint', build: buildSprintSnapshot },
+  const demos: Array<{
+    slug: string;
+    title: string;
+    starter: 'rate-limiter' | 'sprint';
+    build: () => { elements: CRDTElement[]; ops: CRDTOp[] };
+  }> = [
+    { slug: 'SYNC-3KQ8M', title: 'Rate limiter architecture', starter: 'rate-limiter', build: buildRateLimiterData },
+    { slug: 'SYNC-7X29P', title: 'Sprint planning board', starter: 'sprint', build: buildSprintData },
   ];
 
   for (const demo of demos) {
@@ -159,6 +178,7 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
     if (existing) continue;
 
     const now = new Date();
+    const { elements, ops } = demo.build();
     const board: BoardDoc = {
       _id: `board-${demo.slug}`,
       slug: demo.slug,
@@ -169,13 +189,20 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
       starter: demo.starter,
       members: [],
       joinRequests: [],
-      latestSeq: 0,
+      latestSeq: ops.length,
       lastCompactedSeq: 0,
       updatedAt: now,
       createdAt: now,
     };
     await storage.createBoard(board);
-    const elements = demo.build();
+    const opDocs: BoardOpDoc[] = ops.map((op, idx) => ({
+      ...op,
+      _id: `${board._id}:${op.opId}`,
+      boardId: board._id,
+      seq: idx + 1,
+      createdAt: new Date(now.getTime() + idx),
+    }));
+    await storage.insertOps(opDocs);
     await storage.insertSnapshot({
       _id: `snap-${demo.slug}-0`,
       boardId: board._id,

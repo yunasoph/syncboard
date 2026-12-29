@@ -117,6 +117,51 @@ export async function registerBoardRoutes(
     });
   });
 
+  app.get('/api/v1/boards/:slug/history', async (req, reply) => {
+    const { slug } = req.params as { slug: string };
+    const query = (req.query ?? {}) as { afterSeq?: string; limit?: string };
+    const user = await getRequestUser(req, config);
+    const board = await storage.findBoardBySlug(slug);
+    if (!board) {
+      return reply.status(404).send({ error: 'NOT_FOUND', message: 'Board not found' });
+    }
+    const role = resolveBoardRole(board, user);
+    if (!role) {
+      return reply.status(403).send({
+        error: 'FORBIDDEN',
+        message: 'This board is private.',
+      });
+    }
+
+    const rawLimit = Number(query.limit ?? 5000);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10_000, Math.floor(rawLimit))) : 5000;
+    const requestedAfter = Number(query.afterSeq ?? 0);
+    const afterSeq = Number.isFinite(requestedAfter) ? Math.max(0, Math.floor(requestedAfter)) : 0;
+
+    let baseSeq = 0;
+    let baseSnapshot: unknown[] = [];
+
+    if (board.lastCompactedSeq > 0 && afterSeq < board.lastCompactedSeq) {
+      const snap = await storage.getLatestSnapshot(board._id);
+      if (snap) {
+        baseSeq = snap.seq;
+        baseSnapshot = snap.elements;
+      }
+    }
+
+    const effectiveAfter = Math.max(afterSeq, baseSeq);
+    const ops = await storage.getOpsAfterSeq(board._id, effectiveAfter, limit);
+    const latestSeq = ops.length > 0 ? Math.max(board.latestSeq, ops[ops.length - 1]!.seq) : board.latestSeq;
+
+    return {
+      slug: board.slug,
+      baseSeq,
+      latestSeq,
+      baseSnapshot,
+      ops,
+    };
+  });
+
   app.get('/api/v1/boards/:slug', async (req, reply) => {
     const { slug } = req.params as { slug: string };
     const user = await getRequestUser(req, config);
