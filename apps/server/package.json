@@ -1,13 +1,28 @@
 {
   "name": "@syncboard/server",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "dependencies": {
-    "@syncboard/crdt": "workspace:*"
-  },
   "scripts": {
-    "build": "tsc --noEmit",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"process.exit(0)\""
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^10.0.2",
+    "@noble/hashes": "^1.7.1",
+    "@syncboard/crdt": "workspace:*",
+    "fastify": "^5.2.1",
+    "jose": "^6.0.8",
+    "mongodb": "^6.14.2",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.5",
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.19.3"
   }
 }

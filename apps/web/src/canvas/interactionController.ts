@@ -182,6 +182,7 @@ export class CanvasInteractionController {
   private readonly spatialIndex = new CanvasSpatialIndex();
   private readonly unsubStore: () => void;
   private readonly unsubSession: () => void;
+  private readonly unsubPeers: () => void;
   private readonly resizeObserver: ResizeObserver;
 
   private camera: Camera = { offsetX: 0, offsetY: 0, zoom: 1 };
@@ -217,6 +218,10 @@ export class CanvasInteractionController {
       this.render();
     });
 
+    this.unsubPeers = session.syncPort.subscribePeers(() => {
+      this.render();
+    });
+
     this.resizeObserver = new ResizeObserver(() => {
       this.render();
     });
@@ -229,6 +234,7 @@ export class CanvasInteractionController {
   destroy(): void {
     this.unsubStore();
     this.unsubSession();
+    this.unsubPeers();
     this.resizeObserver.disconnect();
     this.renderer.dispose();
     this.unbindEvents();
@@ -268,6 +274,7 @@ export class CanvasInteractionController {
       spatialIndex: this.spatialIndex,
       selectedIds: new Set(snap.selectedIds),
       editingElementId: snap.activeTextEdit?.elementId ?? null,
+      remotePeers: this.session.syncPort.getPeers(),
       preview: {
         ...this.preview,
         showPorts,
@@ -686,11 +693,17 @@ export class CanvasInteractionController {
   };
 
   private onPointerMove = (e: PointerEvent): void => {
-    const drag = this.drag;
-    if (!drag) return;
-
     const screen = this.getLocalPointer(e);
     const world = screenToWorld(screen.x, screen.y, this.camera);
+    const snap = this.session.getSnapshot();
+    this.session.syncPort.publishPresence({
+      cursor: world,
+      activeTool: snap.activeTool,
+      selectedIds: snap.selectedIds,
+    });
+
+    const drag = this.drag;
+    if (!drag) return;
 
     if (drag.kind === 'pan') {
       this.setCamera({

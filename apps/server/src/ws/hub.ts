@@ -1,0 +1,376 @@
+import { CRDTStore, type CRDTElement, type CRDTOp } from '@syncboard/crdt';
+import type { IncomingMessage, Server } from 'node:http';
+import { WebSocket, WebSocketServer } from 'ws';
+import { verifyAccessToken, type AccessTokenPayload } from '../auth/jwt.js';
+import { canEditBoard, resolveBoardRole } from '../auth/rbac.js';
+import type { ServerConfig } from '../config.js';
+import type { BoardDoc, BoardOpDoc, BoardRole, ServerStorage } from '../db/types.js';
+import { compactBoardIfNeeded } from '../sync/compactor.js';
+
+export interface PeerPresenceState {
+  peerId: string;
+  userId: string;
+  displayName: string;
+  color: string;
+  role: BoardRole;
+  cursor: { x: number; y: number } | null;
+  activeTool: string;
+  selectedIds: string[];
+}
+
+interface ConnectedClient {
+  ws: WebSocket;
+  peerId: string;
+  user: AccessTokenPayload;
+  role: BoardRole;
+  presence: PeerPresenceState;
+}
+
+export interface RoomRuntime {
+  board: BoardDoc;
+  store: CRDTStore;
+  latestSeq: number;
+  lastCompactedSeq: number;
+  seenOpIds: Set<string>;
+  clients: Map<string, ConnectedClient>;
+  compacting: boolean;
+}
+
+const AVATAR_COLORS = ['#4438d6', '#c9324a', '#1f9d55', '#e08a00', '#8b45d6', '#0ea5e9'];
+
+function randomGuestColor(): string {
+  return AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
+}
+
+function sendJson(ws: WebSocket, payload: unknown): void {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(payload));
+  }
+}
+
+export class SyncWebSocketHub {
+  private readonly wss = new WebSocketServer({ noServer: true });
+  private readonly rooms = new Map<string, RoomRuntime>();
+  private readonly storage: ServerStorage;
+  private readonly config: ServerConfig;
+
+  constructor(storage: ServerStorage, config: ServerConfig) {
+    this.storage = storage;
+    this.config = config;
+  }
+
+  attach(httpServer: Server): void {
+    httpServer.on('upgrade', (req, socket, head) => {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      if (url.pathname !== '/ws') {
+        socket.destroy();
+        return;
+      }
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        void this.handleConnection(ws, req, url);
+      });
+    });
+  }
+
+  async close(): Promise<void> {
+    for (const room of this.rooms.values()) {
+      for (const client of room.clients.values()) {
+        client.ws.close(1001, 'Server shutting down');
+      }
+      room.clients.clear();
+    }
+    await new Promise<void>((resolve) => this.wss.close(() => resolve()));
+  }
+
+  notifyBoardUpdated(board: BoardDoc): void {
+    const slug = board.slug.toUpperCase();
+    const room = this.rooms.get(slug);
+    if (!room) return;
+    room.board = board;
+
+    const peers: PeerPresenceState[] = [];
+    for (const client of room.clients.values()) {
+      const nextRole = resolveBoardRole(board, client.user);
+      if (!nextRole) {
+        sendJson(client.ws, { type: 'ERROR', code: 'ACCESS_REVOKED', message: 'Board access revoked' });
+        client.ws.close(4403, 'Access revoked');
+        continue;
+      }
+      client.role = nextRole;
+      client.presence.role = nextRole;
+      peers.push(client.presence);
+      sendJson(client.ws, {
+        type: 'BOARD_META',
+        board: {
+          slug: board.slug,
+          title: board.title,
+          visibility: board.visibility,
+          joinRequests: board.joinRequests,
+        },
+        role: nextRole,
+      });
+    }
+    this.broadcastPeers(room);
+  }
+
+  getRoomPeerCount(slug: string): number {
+    return this.rooms.get(slug.toUpperCase())?.clients.size ?? 0;
+  }
+
+  private async getOrLoadRoom(slug: string): Promise<RoomRuntime | null> {
+    const key = slug.toUpperCase();
+    const existing = this.rooms.get(key);
+    if (existing) return existing;
+
+    const board = await this.storage.findBoardBySlug(key);
+    if (!board) return null;
+
+    const store = new CRDTStore(`srv-${key}`);
+    const latestSnapshot = await this.storage.getLatestSnapshot(board._id);
+    let lastCompactedSeq = 0;
+
+    if (latestSnapshot) {
+      store.loadSnapshot(latestSnapshot.elements, { clearHistory: true });
+      lastCompactedSeq = latestSnapshot.seq;
+    }
+
+    const trailingOps = await this.storage.getOpsAfterSeq(board._id, lastCompactedSeq, 10_000);
+    if (trailingOps.length > 0) {
+      store.applyBatch(trailingOps);
+    }
+
+    const seenOpIds = await this.storage.getOpIds(board._id);
+    const maxOpSeq =
+      trailingOps.length > 0 ? trailingOps[trailingOps.length - 1]!.seq : lastCompactedSeq;
+    const latestSeq = Math.max(board.latestSeq, maxOpSeq, lastCompactedSeq);
+
+    const runtime: RoomRuntime = {
+      board,
+      store,
+      latestSeq,
+      lastCompactedSeq,
+      seenOpIds,
+      clients: new Map(),
+      compacting: false,
+    };
+    this.rooms.set(key, runtime);
+    return runtime;
+  }
+
+  private broadcastPeers(room: RoomRuntime): void {
+    for (const [id, c] of room.clients) {
+      if (c.ws.readyState !== WebSocket.OPEN && c.ws.readyState !== WebSocket.CONNECTING) {
+        room.clients.delete(id);
+      }
+    }
+    const peers = Array.from(room.clients.values()).map((c) => c.presence);
+    for (const c of room.clients.values()) {
+      sendJson(c.ws, { type: 'PEERS_UPDATE', peers });
+    }
+  }
+
+  private async handleConnection(
+    ws: WebSocket,
+    _req: IncomingMessage,
+    url: URL,
+  ): Promise<void> {
+    const slug = (url.searchParams.get('boardId') ?? '').trim().toUpperCase();
+    const token = url.searchParams.get('token') ?? '';
+
+    if (!slug) {
+      sendJson(ws, { type: 'ERROR', code: 'MISSING_BOARD', message: 'Missing boardId query parameter' });
+      ws.close(4400, 'Missing boardId');
+      return;
+    }
+
+    const verifiedUser = token ? await verifyAccessToken(token, this.config) : null;
+    const user: AccessTokenPayload = verifiedUser ?? {
+      sub: `anon-${Math.random().toString(36).slice(2, 9)}`,
+      name: 'Guest',
+      email: null,
+      color: randomGuestColor(),
+      isGuest: true,
+    };
+
+    const room = await this.getOrLoadRoom(slug);
+    if (!room) {
+      sendJson(ws, { type: 'ERROR', code: 'NOT_FOUND', message: 'Board not found' });
+      ws.close(4404, 'Board not found');
+      return;
+    }
+
+    const role = resolveBoardRole(room.board, user);
+    if (!role) {
+      sendJson(ws, { type: 'ERROR', code: 'FORBIDDEN', message: 'Board is private' });
+      ws.close(4403, 'Forbidden');
+      return;
+    }
+
+    const peerId = `p-${Math.random().toString(36).slice(2, 10)}`;
+    const presence: PeerPresenceState = {
+      peerId,
+      userId: user.sub,
+      displayName: user.name,
+      color: user.color,
+      role,
+      cursor: null,
+      activeTool: 'select',
+      selectedIds: [],
+    };
+    const client: ConnectedClient = { ws, peerId, user, role, presence };
+    room.clients.set(peerId, client);
+
+    ws.on('message', (raw) => {
+      void this.handleMessage(room, client, raw.toString());
+    });
+
+    ws.on('close', () => {
+      room.clients.delete(peerId);
+      this.broadcastPeers(room);
+    });
+
+    ws.on('error', () => {
+      room.clients.delete(peerId);
+    });
+  }
+
+  private async handleMessage(
+    room: RoomRuntime,
+    client: ConnectedClient,
+    raw: string,
+  ): Promise<void> {
+    let msg: Record<string, unknown>;
+    try {
+      msg = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      sendJson(client.ws, { type: 'ERROR', code: 'INVALID_JSON', message: 'Malformed JSON payload' });
+      return;
+    }
+
+    const type = msg['type'];
+
+    if (type === 'SYNC_HELLO') {
+      const lastSeq = Number(msg['lastSeq'] ?? 0);
+      const canCatchUpIncrementally =
+        Number.isFinite(lastSeq) && lastSeq > 0 && lastSeq >= room.lastCompactedSeq && lastSeq <= room.latestSeq;
+
+      let snapshot: CRDTElement[] | null = null;
+      let ops: CRDTOp[] = [];
+
+      if (canCatchUpIncrementally) {
+        const deltaDocs = await this.storage.getOpsAfterSeq(room.board._id, lastSeq, 10_000);
+        ops = deltaDocs;
+      } else {
+        snapshot = room.store.getSnapshot();
+        ops = [];
+      }
+
+      const peers = Array.from(room.clients.values()).map((c) => c.presence);
+      sendJson(client.ws, {
+        type: 'SYNC_WELCOME',
+        peerId: client.peerId,
+        board: {
+          slug: room.board.slug,
+          title: room.board.title,
+          visibility: room.board.visibility,
+          ownerId: room.board.ownerId,
+          joinRequests: room.board.joinRequests,
+        },
+        role: client.role,
+        latestSeq: room.latestSeq,
+        snapshot,
+        ops,
+        peers,
+      });
+      this.broadcastPeers(room);
+      return;
+    }
+
+    if (type === 'OP_BATCH') {
+      if (!canEditBoard(client.role)) {
+        sendJson(client.ws, {
+          type: 'ERROR',
+          code: 'FORBIDDEN_VIEWER',
+          message: 'Board is view-only — edits are rejected.',
+        });
+        return;
+      }
+
+      const incoming = msg['ops'];
+      if (!Array.isArray(incoming) || incoming.length === 0) return;
+
+      const acceptedDocs: BoardOpDoc[] = [];
+      const ackIds: string[] = [];
+
+      for (const item of incoming) {
+        const op = item as CRDTOp;
+        if (!op || typeof op.opId !== 'string' || typeof op.elementId !== 'string' || !op.hlc) {
+          continue;
+        }
+        ackIds.push(op.opId);
+        if (room.seenOpIds.has(op.opId)) {
+          continue;
+        }
+        room.seenOpIds.add(op.opId);
+        room.latestSeq += 1;
+        acceptedDocs.push({
+          ...op,
+          _id: `${room.board._id}:${op.opId}`,
+          boardId: room.board._id,
+          seq: room.latestSeq,
+          createdAt: new Date(),
+        });
+      }
+
+      if (acceptedDocs.length > 0) {
+        room.store.applyBatch(acceptedDocs);
+        await this.storage.insertOps(acceptedDocs);
+        room.board.latestSeq = room.latestSeq;
+        await this.storage.updateBoard(room.board.slug, { latestSeq: room.latestSeq });
+
+        for (const peer of room.clients.values()) {
+          if (peer.peerId === client.peerId) continue;
+          sendJson(peer.ws, {
+            type: 'OP_BATCH',
+            senderId: client.peerId,
+            ops: acceptedDocs,
+            latestSeq: room.latestSeq,
+          });
+        }
+
+        if (!room.compacting) {
+          room.compacting = true;
+          void compactBoardIfNeeded(room, this.storage).finally(() => {
+            room.compacting = false;
+          });
+        }
+      }
+
+      sendJson(client.ws, {
+        type: 'OP_ACK',
+        opIds: ackIds,
+        latestSeq: room.latestSeq,
+      });
+      return;
+    }
+
+    if (type === 'PRESENCE') {
+      const cursor = msg['cursor'];
+      client.presence.cursor =
+        cursor && typeof (cursor as { x?: unknown }).x === 'number' && typeof (cursor as { y?: unknown }).y === 'number'
+          ? { x: (cursor as { x: number }).x, y: (cursor as { y: number }).y }
+          : null;
+      if (typeof msg['activeTool'] === 'string') {
+        client.presence.activeTool = msg['activeTool'];
+      }
+      if (Array.isArray(msg['selectedIds'])) {
+        client.presence.selectedIds = msg['selectedIds'].filter((x): x is string => typeof x === 'string');
+      }
+
+      for (const peer of room.clients.values()) {
+        if (peer.peerId === client.peerId) continue;
+        sendJson(peer.ws, { type: 'PRESENCE', peer: client.presence });
+      }
+    }
+  }
+}

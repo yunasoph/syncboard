@@ -9,6 +9,7 @@ export type SyncConnectionState =
 
 export interface RemotePeerPresence {
   peerId: string;
+  userId?: string;
   displayName: string;
   color: string;
   cursor: { x: number; y: number } | null;

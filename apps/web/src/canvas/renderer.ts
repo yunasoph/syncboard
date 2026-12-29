@@ -1,5 +1,6 @@
 import type { CRDTElement } from '@syncboard/crdt';
 import { ARCH_NODE_CATALOG, ARCH_NODE_MAP } from '../nodes/catalog';
+import type { RemotePeerPresence } from '../ports/boardSyncPort';
 import { getViewportWorldBounds } from './camera';
 import {
   ANCHOR_PORTS,
@@ -58,6 +59,7 @@ export interface RenderOptions {
   spatialIndex: CanvasSpatialIndex;
   selectedIds: ReadonlySet<string>;
   editingElementId: string | null;
+  remotePeers?: readonly RemotePeerPresence[];
   preview: TransientPreview;
   onTelemetry?: (telemetry: RenderTelemetry) => void;
 }
@@ -879,6 +881,59 @@ export class CanvasRenderer {
           { x: gx, y: gy + gh / 2 },
         ]) {
           drawHandleSquare(ctx, hp.x, hp.y, camera.zoom, palette.blue);
+        }
+      }
+    }
+
+    // Remote peer selection outlines & live cursors
+    if (opts.remotePeers && opts.remotePeers.length > 0) {
+      for (const peer of opts.remotePeers) {
+        if (peer.selectedIds.length > 0) {
+          const peerEls: CRDTElement[] = [];
+          for (const id of peer.selectedIds) {
+            const el = elementsById.get(id);
+            if (el) peerEls.push(el);
+          }
+          const pb = getGroupBounds(peerEls, elementsById);
+          if (pb) {
+            ctx.save();
+            ctx.strokeStyle = peer.color;
+            ctx.lineWidth = 1.6 / camera.zoom;
+            ctx.setLineDash([4 / camera.zoom, 3 / camera.zoom]);
+            ctx.strokeRect(pb.minX - 4, pb.minY - 4, pb.maxX - pb.minX + 8, pb.maxY - pb.minY + 8);
+            ctx.restore();
+          }
+        }
+        if (peer.cursor) {
+          const cx = peer.cursor.x;
+          const cy = peer.cursor.y;
+          const inv = 1 / camera.zoom;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.scale(inv, inv);
+          ctx.fillStyle = peer.color;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, 17);
+          ctx.lineTo(4.8, 12.8);
+          ctx.lineTo(12, 12.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.font = '600 11.5px "Bricolage Grotesque", system-ui, sans-serif';
+          const tw = ctx.measureText(peer.displayName).width + 14;
+          ctx.fillStyle = peer.color;
+          ctx.beginPath();
+          ctx.roundRect(10, 13, tw, 21, 999);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(peer.displayName, 17, 23.5);
+          ctx.restore();
         }
       }
     }
