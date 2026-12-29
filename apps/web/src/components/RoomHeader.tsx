@@ -1,0 +1,162 @@
+import React, { useEffect, useState } from 'react';
+import type { BoardSession, BoardSessionSnapshot } from '../session/boardSession';
+import { BrandMark, SvgIcon, TOOL_ICONS } from './Icons';
+
+interface RoomHeaderProps {
+  session: BoardSession;
+  snapshot: BoardSessionSnapshot;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  onOpenTemplates: () => void;
+  onOpenAi: () => void;
+  onOpenExport: () => void;
+  onCopyRoomCode: () => void;
+  onRenameRoom: (title: string) => void;
+  onLeave: () => void;
+}
+
+export function RoomHeader({
+  session,
+  snapshot,
+  panelOpen,
+  onTogglePanel,
+  onOpenTemplates,
+  onOpenAi,
+  onOpenExport,
+  onCopyRoomCode,
+  onRenameRoom,
+  onLeave,
+}: RoomHeaderProps) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(snapshot.title);
+
+  useEffect(() => {
+    setDraft(snapshot.title);
+  }, [snapshot.title]);
+
+  const commitTitle = () => {
+    setEditing(false);
+    const cleaned = draft.trim() || 'Untitled room';
+    session.setTitle(cleaned);
+    onRenameRoom(cleaned);
+  };
+
+  return (
+    <header className="sb-header z-20 h-[52px] shrink-0 gap-1.5 overflow-x-auto px-3 py-1.5">
+      <button
+        type="button"
+        onClick={onLeave}
+        className="flex shrink-0 cursor-pointer items-center gap-2 border-0 bg-transparent p-0"
+        title="Back to dashboard"
+      >
+        <BrandMark size={26} />
+        <b className="text-[18px] font-bold tracking-tight">SyncBoard</b>
+      </button>
+
+      <span className="h-5 w-px shrink-0" style={{ background: 'var(--sb-line)' }} />
+
+      {editing ? (
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitTitle();
+            if (e.key === 'Escape') {
+              setDraft(snapshot.title);
+              setEditing(false);
+            }
+          }}
+          className="sb-input h-8 w-40 shrink-0 px-2 py-1 text-[13px]"
+          aria-label="Room name"
+        />
+      ) : (
+        <button
+          type="button"
+          className="sb-btn sb-btn-ghost max-w-[150px] shrink-0 px-2 py-1 text-[13.5px] font-medium"
+          onClick={() => setEditing(true)}
+          title="Click to rename room"
+        >
+          <span className="truncate">{snapshot.title}</span>
+        </button>
+      )}
+
+      <button
+        type="button"
+        className="sb-btn font-mono-tab shrink-0 px-2 py-1 text-[11.5px] font-medium"
+        onClick={onCopyRoomCode}
+        title="Copy room ID"
+        aria-label="Copy room ID"
+      >
+        {snapshot.roomCode}
+      </button>
+
+      <button
+        type="button"
+        className="sb-btn sb-btn-ghost hidden shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] min-[1180px]:inline-flex"
+        style={{ color: 'var(--sb-mute)' }}
+        onClick={() => session.togglePerfHud()}
+        title="Toggle FPS & R-tree culling HUD (CRDT SHA-256 hash)"
+      >
+        <span className="h-2 w-2 rounded-full" style={{ background: 'var(--sb-green)' }} />
+        <span className="font-mono-tab" style={{ color: 'var(--sb-ink)' }}>
+          #{snapshot.shortHash}
+        </span>
+        <span>· {snapshot.elementCount}</span>
+      </button>
+
+      <div className="min-w-2 flex-1" />
+
+      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenTemplates}>
+        Templates
+      </button>
+      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenAi}>
+        <SvgIcon paths={TOOL_ICONS.sparkles} size={14} />
+        <span>AI diagram</span>
+      </button>
+      <button type="button" className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onOpenExport}>
+        Save &amp; export
+      </button>
+      <button
+        type="button"
+        className={`sb-btn shrink-0 px-2.5 py-1.5 text-[13px] ${snapshot.locked ? 'sb-btn-active' : ''}`}
+        onClick={() => session.toggleLocked()}
+        title={snapshot.locked ? 'Unlock board' : 'Lock board'}
+      >
+        <SvgIcon paths={snapshot.locked ? TOOL_ICONS.lock : TOOL_ICONS.unlock} size={14} />
+        <span>{snapshot.locked ? 'Unlock' : 'Lock'}</span>
+      </button>
+      <button
+        type="button"
+        className="sb-btn shrink-0 px-2.5 py-1.5 text-[13px]"
+        onClick={onTogglePanel}
+        title={panelOpen ? 'Hide side panel' : 'Show side panel'}
+      >
+        <SvgIcon paths={TOOL_ICONS.panel} size={14} />
+        <span className="hidden lg:inline">{panelOpen ? 'Hide panel' : 'Show panel'}</span>
+      </button>
+      <button
+        type="button"
+        className="sb-btn sb-btn-ghost h-8 w-8 shrink-0 p-0"
+        onClick={() => session.toggleTheme()}
+        title={snapshot.theme === 'light' ? 'Dark mode' : 'Light mode'}
+        aria-label="Toggle color theme"
+      >
+        <SvgIcon paths={snapshot.theme === 'light' ? TOOL_ICONS.moon : TOOL_ICONS.sun} size={16} />
+      </button>
+      <button
+        type="button"
+        className="sb-btn sb-btn-ghost h-8 w-8 shrink-0 p-0"
+        onClick={() => session.setShortcutsOpen(true)}
+        title="Keyboard shortcuts (?)"
+        aria-label="Keyboard shortcuts"
+      >
+        <SvgIcon paths={TOOL_ICONS.help} size={16} />
+      </button>
+      <button type="button" className="sb-btn sb-btn-danger shrink-0 px-2.5 py-1.5 text-[13px]" onClick={onLeave}>
+        Leave
+      </button>
+    </header>
+  );
+}

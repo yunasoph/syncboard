@@ -1,14 +1,12 @@
 import React from 'react';
 import {
-  FILL_COLORS,
   getArchProps,
   getArrowProps,
   getProp,
   STICKY_COLORS,
-  STROKE_COLORS,
 } from '../canvas/elementModels';
 import { exportFrameAsPng, exportFrameAsSvg } from '../canvas/exportFrame';
-import type { ConnectorRouting, StrokeStyle } from '../canvas/types';
+import type { ConnectorRouting } from '../canvas/types';
 import type { BoardSession, BoardSessionSnapshot } from '../session/boardSession';
 import { SvgIcon, TOOL_ICONS } from './Icons';
 
@@ -34,33 +32,31 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
 
   return (
     <div
-      className="sb-panel sb-popover-enter fixed left-1/2 top-[78px] z-20 flex max-w-[calc(100vw-160px)] -translate-x-1/2 flex-wrap items-center gap-2 px-3 py-1.5"
+      className="sb-float sb-popover-enter absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-220px)] flex-wrap items-center gap-1.5 px-2.5 py-1.5"
       aria-label="Selection inspector"
     >
       <span
-        className="text-[11.5px] font-semibold uppercase tracking-wide"
+        className="text-[11px] font-semibold uppercase tracking-wide"
         style={{ color: 'var(--sb-mute)' }}
       >
         {single ? single.kind.replace('_', ' ') : `${selectedEls.length} selected`}
       </span>
 
-      <span className="h-5 w-px" style={{ background: 'var(--sb-line)' }} />
+      <span className="h-4 w-px" style={{ background: 'var(--sb-line)' }} />
 
-      {/* Sticky note swatches */}
       {isSticky && (
         <div className="flex items-center gap-1">
           {STICKY_COLORS.map((color) => {
-            const active = getProp(single, 'noteColor', '#ffe58a') === color;
+            const active = getProp<string>(single, 'noteColor', '#ffe45c') === color;
             return (
               <button
                 key={color}
                 type="button"
                 onClick={() => session.updateSelectedProps({ noteColor: color })}
-                className="h-6 w-6 cursor-pointer rounded-full border transition-transform hover:scale-110"
+                className="h-5 w-5 cursor-pointer rounded-full border p-0 transition-transform hover:scale-110"
                 style={{
                   background: color,
-                  borderColor: active ? 'var(--sb-blue)' : 'rgba(0,0,0,0.16)',
-                  boxShadow: active ? '0 0 0 2px var(--sb-blue-soft)' : undefined,
+                  borderColor: active ? 'var(--sb-blue)' : 'rgba(0,0,0,0.18)',
                 }}
                 aria-label={`Sticky color ${color}`}
               />
@@ -69,76 +65,18 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
         </div>
       )}
 
-      {/* Stroke swatches for shapes, freehand, arrows */}
-      {!isSticky && !isArch && (
-        <div className="flex items-center gap-1">
-          {STROKE_COLORS.slice(0, 6).map((color) => {
-            const active = getProp<string>(single ?? selectedEls[0]!, 'stroke', '') === color;
-            return (
-              <button
-                key={color}
-                type="button"
-                onClick={() => {
-                  session.setDefaultColors(color, undefined);
-                  session.updateSelectedProps({ stroke: color });
-                }}
-                className="h-5 w-5 cursor-pointer rounded-full border transition-transform hover:scale-110"
-                style={{
-                  background: color,
-                  borderColor: active ? 'var(--sb-blue)' : 'rgba(0,0,0,0.15)',
-                  boxShadow: active ? '0 0 0 2px var(--sb-blue-soft)' : undefined,
-                }}
-                aria-label={`Stroke color ${color}`}
-              />
-            );
-          })}
-        </div>
-      )}
-
-      {/* Fill swatches for geometric shapes */}
-      {single && (single.kind === 'rect' || single.kind === 'ellipse' || single.kind === 'diamond') && (
-        <>
-          <span className="h-5 w-px" style={{ background: 'var(--sb-line)' }} />
-          <div className="flex items-center gap-1">
-            {FILL_COLORS.slice(0, 5).map((color) => (
-              <button
-                key={color}
-                type="button"
-                onClick={() => {
-                  session.setDefaultColors(undefined, color);
-                  session.updateSelectedProps({ fill: color });
-                }}
-                className="h-5 w-5 cursor-pointer rounded-md border transition-transform hover:scale-110"
-                style={{
-                  background:
-                    color === 'transparent'
-                      ? 'repeating-linear-gradient(45deg,#e2e8f0 0,#e2e8f0 3px,#fff 3px,#fff 6px)'
-                      : color,
-                  borderColor: 'var(--sb-line)',
-                }}
-                title={color === 'transparent' ? 'No fill' : `Fill ${color}`}
-                aria-label={`Fill color ${color}`}
-              />
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* Connector routing controls */}
       {isArrow && single && (() => {
         const props = getArrowProps(single);
         const routes: ConnectorRouting[] = ['straight', 'curved', 'elbow'];
-        const styles: StrokeStyle[] = ['solid', 'dashed'];
         return (
           <>
-            <span className="h-5 w-px" style={{ background: 'var(--sb-line)' }} />
             <div className="flex items-center gap-0.5 rounded-lg p-0.5" style={{ background: 'var(--sb-surface-subtle)' }}>
               {routes.map((route) => (
                 <button
                   key={route}
                   type="button"
                   onClick={() => session.updateSelectedProps({ routing: route })}
-                  className={`sb-btn h-7 px-2 text-xs capitalize ${props.routing === route ? 'sb-btn-active' : ''}`}
+                  className={`sb-btn sb-btn-ghost h-6 px-2 text-[11.5px] capitalize ${props.routing === route ? 'sb-btn-active' : ''}`}
                 >
                   {route}
                 </button>
@@ -151,7 +89,7 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
                   strokeStyle: props.strokeStyle === 'dashed' ? 'solid' : 'dashed',
                 })
               }
-              className={`sb-btn h-7 px-2 text-xs ${props.strokeStyle === styles[1] ? 'sb-btn-subtle' : ''}`}
+              className="sb-btn h-6 px-2 text-[11.5px]"
             >
               {props.strokeStyle === 'dashed' ? 'Dashed' : 'Solid'}
             </button>
@@ -163,7 +101,7 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
                   strokeStyle: !props.animated ? 'dashed' : props.strokeStyle,
                 })
               }
-              className={`sb-btn h-7 px-2 text-xs ${props.animated ? 'sb-btn-active' : ''}`}
+              className={`sb-btn h-6 px-2 text-[11.5px] ${props.animated ? 'sb-btn-active' : ''}`}
             >
               Flow
             </button>
@@ -171,7 +109,6 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
         );
       })()}
 
-      {/* Architecture node inline tag/metric controls */}
       {isArch && single && (() => {
         const arch = getArchProps(single);
         return (
@@ -179,106 +116,85 @@ export function SelectionInspector({ session, snapshot }: SelectionInspectorProp
             <input
               value={arch.label}
               onChange={(e) => session.updateSelectedProps({ label: e.target.value }, `arch-lbl-${single.id}`)}
-              placeholder="Node label"
-              className="h-7 w-36 rounded-lg border px-2 text-xs outline-none"
-              style={{
-                background: 'var(--sb-surface-subtle)',
-                borderColor: 'var(--sb-line)',
-                color: 'var(--sb-ink)',
-              }}
+              placeholder="Label"
+              className="sb-input h-7 w-32 px-2 py-0 text-[12px]"
               aria-label="Node label"
             />
             <input
               value={arch.techTag}
               onChange={(e) => session.updateSelectedProps({ techTag: e.target.value }, `arch-tag-${single.id}`)}
               placeholder="Tech tag"
-              className="h-7 w-32 rounded-lg border px-2 text-xs outline-none"
-              style={{
-                background: 'var(--sb-surface-subtle)',
-                borderColor: 'var(--sb-line)',
-                color: 'var(--sb-ink)',
-              }}
+              className="sb-input h-7 w-28 px-2 py-0 text-[12px]"
               aria-label="Tech tag"
             />
             <input
               value={arch.metric}
               onChange={(e) => session.updateSelectedProps({ metric: e.target.value }, `arch-met-${single.id}`)}
               placeholder="Metric"
-              className="font-mono-tab h-7 w-28 rounded-lg border px-2 text-xs outline-none"
-              style={{
-                background: 'var(--sb-surface-subtle)',
-                borderColor: 'var(--sb-line)',
-                color: 'var(--sb-ink)',
-              }}
+              className="sb-input font-mono-tab h-7 w-24 px-2 py-0 text-[12px]"
               aria-label="Metric badge"
             />
           </>
         );
       })()}
 
-      {/* Frame export actions */}
       {isFrame && single && (
         <>
-          <span className="h-5 w-px" style={{ background: 'var(--sb-line)' }} />
           <button
             type="button"
-            className="sb-btn sb-btn-subtle h-7 px-2.5 text-xs font-semibold"
+            className="sb-btn h-6 px-2 text-[11.5px]"
             onClick={() => void exportFrameAsPng(single, session.store.getElements())}
           >
-            <SvgIcon paths={TOOL_ICONS.download} size={14} />
+            <SvgIcon paths={TOOL_ICONS.download} size={13} />
             PNG
           </button>
           <button
             type="button"
-            className="sb-btn sb-btn-subtle h-7 px-2.5 text-xs font-semibold"
+            className="sb-btn h-6 px-2 text-[11.5px]"
             onClick={() => exportFrameAsSvg(single, session.store.getElements())}
           >
-            <SvgIcon paths={TOOL_ICONS.download} size={14} />
+            <SvgIcon paths={TOOL_ICONS.download} size={13} />
             SVG
           </button>
         </>
       )}
 
-      <span className="h-5 w-px" style={{ background: 'var(--sb-line)' }} />
-
-      {/* Z-order, duplicate, delete */}
       <div className="flex items-center gap-0.5">
         <button
           type="button"
-          className="sb-btn h-7 w-7"
+          className="sb-btn sb-btn-ghost h-7 w-7 p-0"
           onClick={() => session.bringSelectionToFront()}
           title="Bring to front (])"
           aria-label="Bring to front"
         >
-          <SvgIcon paths={TOOL_ICONS.front} size={15} />
+          <SvgIcon paths={TOOL_ICONS.front} size={14} />
         </button>
         <button
           type="button"
-          className="sb-btn h-7 w-7"
+          className="sb-btn sb-btn-ghost h-7 w-7 p-0"
           onClick={() => session.sendSelectionToBack()}
           title="Send to back ([)"
           aria-label="Send to back"
         >
-          <SvgIcon paths={TOOL_ICONS.back} size={15} />
+          <SvgIcon paths={TOOL_ICONS.back} size={14} />
         </button>
         <button
           type="button"
-          className="sb-btn h-7 w-7"
+          className="sb-btn sb-btn-ghost h-7 w-7 p-0"
           onClick={() => session.duplicateSelection()}
           title="Duplicate (Ctrl+D)"
           aria-label="Duplicate"
         >
-          <SvgIcon paths={TOOL_ICONS.copy} size={15} />
+          <SvgIcon paths={TOOL_ICONS.copy} size={14} />
         </button>
         <button
           type="button"
-          className="sb-btn h-7 w-7"
-          style={{ color: 'var(--sb-coral)' }}
+          className="sb-btn sb-btn-ghost sb-btn-danger h-7 w-7 p-0"
           onClick={() => session.deleteSelection()}
           title="Delete (Backspace)"
           aria-label="Delete"
         >
-          <SvgIcon paths={TOOL_ICONS.trash} size={15} />
+          <SvgIcon paths={TOOL_ICONS.trash} size={14} />
         </button>
       </div>
     </div>
