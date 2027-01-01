@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { verifyAccessToken, type AccessTokenPayload } from '../auth/jwt.js';
 import { canEditBoard, resolveBoardRole } from '../auth/rbac.js';
 import type { ServerConfig } from '../config.js';
-import type { BoardDoc, BoardOpDoc, BoardRole, ServerStorage } from '../db/types.js';
+import type { BoardDoc, BoardOpDoc, BoardRole, ChatMessageDoc, ChatViewportPin, ServerStorage } from '../db/types.js';
 import { compactBoardIfNeeded } from '../sync/compactor.js';
 
 export interface PeerPresenceState {
@@ -46,6 +46,52 @@ function sendJson(ws: WebSocket, payload: unknown): void {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
+}
+
+function extractMentions(text: string): string[] {
+  const seen = new Set<string>();
+  const regex = /@([a-zA-Z0-9_.-]+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const handle = match[1];
+    if (handle) seen.add(handle);
+  }
+  return Array.from(seen);
+}
+
+function parseViewportPin(raw: unknown): ChatViewportPin | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const x = Number(obj['x']);
+  const y = Number(obj['y']);
+  const zoom = Number(obj['zoom']);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom) || zoom <= 0) {
+    return null;
+  }
+  const elementId =
+    typeof obj['elementId'] === 'string' && obj['elementId'].trim()
+      ? obj['elementId'].trim().slice(0, 128)
+      : null;
+  const label =
+    typeof obj['label'] === 'string' && obj['label'].trim()
+      ? obj['label'].trim().slice(0, 80)
+      : 'Pinned view';
+  return { elementId, label, x, y, zoom };
+}
+
+function serializeChatMessage(doc: ChatMessageDoc) {
+  return {
+    messageId: doc.messageId,
+    boardId: doc.boardId,
+    senderId: doc.senderId,
+    senderName: doc.senderName,
+    senderColor: doc.senderColor,
+    recipient: doc.recipient,
+    text: doc.text,
+    mentions: doc.mentions,
+    viewportPin: doc.viewportPin,
+    createdAt: doc.createdAt.toISOString(),
+  };
 }
 
 export class SyncWebSocketHub {
@@ -370,6 +416,77 @@ export class SyncWebSocketHub {
       for (const peer of room.clients.values()) {
         if (peer.peerId === client.peerId) continue;
         sendJson(peer.ws, { type: 'PRESENCE', peer: client.presence });
+      }
+      return;
+    }
+
+    if (type === 'CHAT_MSG') {
+      const rawId = typeof msg['messageId'] === 'string' ? msg['messageId'].trim() : '';
+      const rawText = typeof msg['text'] === 'string' ? msg['text'].trim() : '';
+      if (!rawId || rawId.length > 128) {
+        sendJson(client.ws, {
+          type: 'ERROR',
+          code: 'INVALID_CHAT',
+          message: 'Chat messageId must be a non-empty string.',
+        });
+        return;
+      }
+      if (!rawText || rawText.length > 2000) {
+        sendJson(client.ws, {
+          type: 'ERROR',
+          code: 'INVALID_CHAT',
+          message: 'Chat message text must be between 1 and 2000 characters.',
+        });
+        return;
+      }
+
+      const recipient =
+        typeof msg['recipient'] === 'string' && msg['recipient'].trim()
+          ? msg['recipient'].trim().slice(0, 64)
+          : 'Everyone';
+      const viewportPin = parseViewportPin(msg['viewportPin']);
+      const mentions = extractMentions(rawText);
+      const doc: ChatMessageDoc = {
+        _id: `${room.board._id}:${rawId}`,
+        boardId: room.board._id,
+        messageId: rawId,
+        senderId: client.user.sub,
+        senderName:
+          typeof msg['senderName'] === 'string' && msg['senderName'].trim()
+            ? msg['senderName'].trim().slice(0, 48)
+            : client.user.name,
+        senderColor: client.user.color,
+        recipient,
+        text: rawText,
+        mentions,
+        viewportPin,
+        createdAt: new Date(),
+      };
+
+      const result = await this.storage.insertChatMessage(doc);
+      sendJson(client.ws, {
+        type: 'CHAT_ACK',
+        messageId: rawId,
+        createdAt: result.doc.createdAt.toISOString(),
+      });
+
+      if (result.inserted) {
+        const serialized = serializeChatMessage(result.doc);
+        for (const peer of room.clients.values()) {
+          sendJson(peer.ws, { type: 'CHAT_MSG', message: serialized });
+        }
+      }
+      return;
+    }
+
+    if (type === 'CHAT_DELETE') {
+      const rawId = typeof msg['messageId'] === 'string' ? msg['messageId'].trim() : '';
+      if (!rawId) return;
+      const deleted = await this.storage.deleteChatMessage(room.board._id, rawId);
+      if (deleted) {
+        for (const peer of room.clients.values()) {
+          sendJson(peer.ws, { type: 'CHAT_DELETE', messageId: rawId });
+        }
       }
     }
   }

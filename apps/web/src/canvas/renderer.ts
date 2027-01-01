@@ -60,6 +60,7 @@ export interface RenderOptions {
   selectedIds: ReadonlySet<string>;
   editingElementId: string | null;
   remotePeers?: readonly RemotePeerPresence[];
+  pulsingElement?: { elementId: string; startedAt: number } | null;
   preview: TransientPreview;
   onTelemetry?: (telemetry: RenderTelemetry) => void;
 }
@@ -934,6 +935,43 @@ export class CanvasRenderer {
           ctx.textBaseline = 'middle';
           ctx.fillText(peer.displayName, 17, 23.5);
           ctx.restore();
+        }
+      }
+    }
+
+    // Viewport-pin pulse halo (expanding dual ring over 1850ms)
+    if (opts.pulsingElement) {
+      const target = elementsById.get(opts.pulsingElement.elementId);
+      const elapsed = performance.now() - opts.pulsingElement.startedAt;
+      if (target && elapsed >= 0 && elapsed < 1850) {
+        const bounds = getGroupBounds([target], elementsById);
+        if (bounds) {
+          const p = elapsed / 1850;
+          const x = bounds.minX;
+          const y = bounds.minY;
+          const w = bounds.maxX - bounds.minX;
+          const h = bounds.maxY - bounds.minY;
+
+          ctx.save();
+          const pad1 = (6 + p * 26) / Math.max(0.4, Math.min(2, camera.zoom));
+          const alpha1 = Math.max(0, (1 - p) * 0.9);
+          ctx.strokeStyle = `rgba(68, 56, 214, ${alpha1.toFixed(3)})`;
+          ctx.lineWidth = (3.5 - p * 1.5) / camera.zoom;
+          drawRoundedRect(ctx, x - pad1, y - pad1, w + pad1 * 2, h + pad1 * 2, 16 / Math.max(0.6, camera.zoom));
+          ctx.stroke();
+
+          if (p > 0.14) {
+            const p2 = (p - 0.14) / 0.86;
+            const pad2 = (10 + p2 * 38) / Math.max(0.4, Math.min(2, camera.zoom));
+            const alpha2 = Math.max(0, (1 - p2) * 0.72);
+            ctx.strokeStyle = `rgba(47, 191, 113, ${alpha2.toFixed(3)})`;
+            ctx.lineWidth = (2.6 - p2 * 1.2) / camera.zoom;
+            drawRoundedRect(ctx, x - pad2, y - pad2, w + pad2 * 2, h + pad2 * 2, 20 / Math.max(0.6, camera.zoom));
+            ctx.stroke();
+          }
+
+          ctx.restore();
+          hasAnimated = true;
         }
       }
     }

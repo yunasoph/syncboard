@@ -15,7 +15,8 @@ import type {
   ThemeMode,
   ToolId,
 } from '../canvas/types';
-import type { RoomStarterKind } from '../ports/appPorts';
+import { getRect } from '../canvas/elementModels';
+import type { RoomStarterKind, ViewportPin } from '../ports/appPorts';
 import type { BoardSyncPort, BoardSyncStatus } from '../ports/boardSyncPort';
 
 export interface TimeTravelState {
@@ -27,6 +28,11 @@ export interface TimeTravelState {
   totalOps: number;
   projectedHash: string;
   lastOp: CRDTOp | null;
+}
+
+export interface PulsingElementState {
+  elementId: string;
+  startedAt: number;
 }
 
 export interface BoardSessionSnapshot {
@@ -54,6 +60,7 @@ export interface BoardSessionSnapshot {
   strokeWidth: number;
   locked: boolean;
   timeTravel: TimeTravelState;
+  pulsingElement: PulsingElementState | null;
 }
 
 const THEME_STORAGE_KEY = 'syncboard:theme:v1';
@@ -90,6 +97,8 @@ export class BoardSession {
   private clipboard: CRDTElement[] = [];
   private replayData: { baseSnapshot: CRDTElement[]; ops: CRDTOp[] } | null = null;
   private replayElements: CRDTElement[] | null = null;
+  private flyRafId: number | null = null;
+  private pulseTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options?: {
     syncPort?: BoardSyncPort;
@@ -153,6 +162,7 @@ export class BoardSession {
         projectedHash: initialHash,
         lastOp: null,
       },
+      pulsingElement: null,
     };
 
     this.mount();
@@ -187,6 +197,14 @@ export class BoardSession {
   }
 
   destroy(): void {
+    if (this.flyRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.flyRafId);
+      this.flyRafId = null;
+    }
+    if (this.pulseTimer !== null) {
+      globalThis.clearTimeout(this.pulseTimer);
+      this.pulseTimer = null;
+    }
     this.unsubStore?.();
     this.unsubStore = null;
     this.unsubStatus?.();
@@ -233,6 +251,80 @@ export class BoardSession {
       offsetX: viewW / 2 - worldX * zoom,
       offsetY: viewH / 2 - worldY * zoom,
     });
+  }
+
+  pulseElement(elementId: string): void {
+    if (this.pulseTimer !== null) {
+      globalThis.clearTimeout(this.pulseTimer);
+      this.pulseTimer = null;
+    }
+    const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this.patchState({ pulsingElement: { elementId, startedAt } });
+    this.pulseTimer = globalThis.setTimeout(() => {
+      this.pulseTimer = null;
+      this.patchState({ pulsingElement: null });
+    }, 1900);
+  }
+
+  flyToViewportPin(pin: ViewportPin, viewW: number, viewH: number): void {
+    let targetX = pin.x;
+    let targetY = pin.y;
+    let resolvedElementId: string | null = null;
+
+    if (pin.elementId) {
+      const el = this.store.getElement(pin.elementId);
+      if (el && !el.deleted.value) {
+        resolvedElementId = el.id;
+        if (el.kind !== 'arrow' && el.kind !== 'freehand') {
+          const rect = getRect(el);
+          targetX = rect.x + rect.width / 2;
+          targetY = rect.y + rect.height / 2;
+        }
+      }
+    }
+
+    const targetZoom = Math.max(0.25, Math.min(3, pin.zoom || 1.25));
+    const endCam: Camera = {
+      zoom: targetZoom,
+      offsetX: viewW / 2 - targetX * targetZoom,
+      offsetY: viewH / 2 - targetY * targetZoom,
+    };
+
+    if (this.flyRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.flyRafId);
+      this.flyRafId = null;
+    }
+
+    if (typeof requestAnimationFrame === 'undefined') {
+      this.cameraCallback?.(endCam);
+      if (resolvedElementId) this.pulseElement(resolvedElementId);
+      return;
+    }
+
+    const startCam = { ...this.currentCamera };
+    const startTime = performance.now();
+    const duration = 520;
+
+    if (resolvedElementId) {
+      this.pulseElement(resolvedElementId);
+    }
+
+    const step = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - startTime) / duration));
+      const ease = 1 - Math.pow(1 - t, 3);
+      this.cameraCallback?.({
+        zoom: startCam.zoom + (endCam.zoom - startCam.zoom) * ease,
+        offsetX: startCam.offsetX + (endCam.offsetX - startCam.offsetX) * ease,
+        offsetY: startCam.offsetY + (endCam.offsetY - startCam.offsetY) * ease,
+      });
+      if (t < 1) {
+        this.flyRafId = requestAnimationFrame(step);
+      } else {
+        this.flyRafId = null;
+      }
+    };
+
+    this.flyRafId = requestAnimationFrame(step);
   }
 
   zoomBy(factor: number, viewportWidth: number, viewportHeight: number): void {

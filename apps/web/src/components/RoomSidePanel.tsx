@@ -15,6 +15,11 @@ interface RoomSidePanelProps {
   participants: readonly Participant[];
   joinRequests: readonly JoinRequest[];
   messages: readonly RoomChatMessage[];
+  hasOlderMessages?: boolean;
+  loadingMessages?: boolean;
+  pendingChatCount?: number;
+  pinPreviewLabel?: string | null;
+  onLoadOlderMessages?: () => void;
   onAcceptRequest: (req: JoinRequest) => void;
   onRejectRequest: (id: string) => void;
   onRemoveParticipant: (id: string) => void;
@@ -36,12 +41,46 @@ interface RoomSidePanelProps {
   onOpenTheater: () => void;
 }
 
+function renderMessageTextWithMentions(text: string): React.ReactNode {
+  const parts = text.split(/(@[a-zA-Z0-9_.-]+)/g);
+  return parts.map((part, idx) => {
+    if (!part.startsWith('@') || part.length < 2) {
+      return <React.Fragment key={idx}>{part}</React.Fragment>;
+    }
+    const isEveryone = part.toLowerCase() === '@everyone';
+    return (
+      <span
+        key={idx}
+        className="mx-0.5 inline-block rounded-md px-1.5 py-0.5 text-[12px] font-semibold"
+        style={
+          isEveryone
+            ? {
+                background: 'var(--sb-mark)',
+                color: '#1b1d4d',
+              }
+            : {
+                background: 'var(--sb-blue-soft)',
+                color: 'var(--sb-blue)',
+              }
+        }
+      >
+        {part}
+      </span>
+    );
+  });
+}
+
 export function RoomSidePanel({
   tab,
   onTabChange,
   participants,
   joinRequests,
   messages,
+  hasOlderMessages = false,
+  loadingMessages = false,
+  pendingChatCount = 0,
+  pinPreviewLabel = null,
+  onLoadOlderMessages,
   onAcceptRequest,
   onRejectRequest,
   onRemoveParticipant,
@@ -90,7 +129,7 @@ export function RoomSidePanel({
           className={`sb-btn flex-1 px-2 py-1.5 text-[13px] ${tab === 'chat' ? 'sb-btn-active' : ''}`}
         >
           <SvgIcon paths={TOOL_ICONS.chat} size={14} />
-          Chat
+          Chat{pendingChatCount > 0 ? ` (${pendingChatCount})` : ''}
         </button>
         <button
           type="button"
@@ -225,9 +264,19 @@ export function RoomSidePanel({
       {tab === 'chat' && (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5">
           <div className="sb-scroll flex flex-1 flex-col gap-2 overflow-y-auto pr-0.5">
+            {hasOlderMessages && onLoadOlderMessages && (
+              <button
+                type="button"
+                disabled={loadingMessages}
+                onClick={onLoadOlderMessages}
+                className="sb-btn mx-auto px-3 py-1 text-[12px]"
+              >
+                {loadingMessages ? 'Loading...' : 'Load older messages'}
+              </button>
+            )}
             {messages.length === 0 ? (
               <p className="py-6 text-center text-[13px]" style={{ color: 'var(--sb-mute)' }}>
-                No messages yet. Say hello to the room.
+                {loadingMessages ? 'Loading messages...' : 'No messages yet. Say hello to the room.'}
               </p>
             ) : (
               messages.map((m) => (
@@ -236,15 +285,32 @@ export function RoomSidePanel({
                   className="rounded-[10px] border px-2.5 py-2 text-[13.5px]"
                   style={{
                     background: 'var(--sb-surface-subtle)',
-                    borderColor: 'var(--sb-line)',
+                    borderColor: m.delivery === 'pending' ? '#e08a00' : 'var(--sb-line)',
                   }}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <b className="text-[12.5px]">
-                      {m.recipient === 'Everyone'
-                        ? m.sender
-                        : `${m.sender}, privately to ${m.recipient}`}
-                    </b>
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ background: m.senderColor ?? 'var(--sb-blue)' }}
+                      />
+                      <b className="truncate text-[12.5px]">
+                        {m.recipient === 'Everyone'
+                          ? m.sender
+                          : `${m.sender}, privately to ${m.recipient}`}
+                      </b>
+                      {m.delivery === 'pending' && (
+                        <span
+                          className="rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold"
+                          style={{
+                            background: 'rgba(224, 138, 0, 0.16)',
+                            color: '#b45309',
+                          }}
+                        >
+                          Pending
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       className="sb-btn sb-btn-ghost h-5 w-5 shrink-0 p-0 text-xs"
@@ -255,12 +321,15 @@ export function RoomSidePanel({
                       ×
                     </button>
                   </div>
-                  <p className="m-0 mt-0.5 break-words text-[13.5px]">{m.text}</p>
+                  <p className="m-0 mt-1 break-words text-[13.5px] leading-snug">
+                    {renderMessageTextWithMentions(m.text)}
+                  </p>
                   {m.pin && (
                     <button
                       type="button"
                       className="sb-btn mt-1.5 h-6 gap-1 px-2 text-[11.5px]"
                       onClick={() => onJumpToPin(m)}
+                      title="Fly camera to pinned element or view"
                     >
                       <SvgIcon paths={TOOL_ICONS.pin} size={12} />
                       <span>{m.pin.label}</span>
@@ -282,6 +351,29 @@ export function RoomSidePanel({
               setAttachPin(false);
             }}
           >
+            {attachPin && (
+              <div
+                className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium"
+                style={{
+                  background: 'var(--sb-blue-soft)',
+                  borderColor: 'var(--sb-blue)',
+                  color: 'var(--sb-blue)',
+                }}
+              >
+                <span className="flex min-w-0 items-center gap-1 truncate">
+                  <SvgIcon paths={TOOL_ICONS.pin} size={12} />
+                  <span className="truncate">{pinPreviewLabel ?? 'Current camera view'}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAttachPin(false)}
+                  className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-xs font-bold text-inherit"
+                  aria-label="Remove pin"
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <div className="flex items-center gap-1.5">
               <select
                 value={recipient}
@@ -300,7 +392,7 @@ export function RoomSidePanel({
                 type="button"
                 onClick={() => setAttachPin((v) => !v)}
                 className={`sb-btn h-8 px-2 text-[12px] ${attachPin ? 'sb-btn-active' : ''}`}
-                title="Attach current camera view pin"
+                title="Attach selected element or current camera view pin"
               >
                 <SvgIcon paths={TOOL_ICONS.pin} size={13} />
                 Pin
@@ -311,7 +403,7 @@ export function RoomSidePanel({
                 required
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Write a message"
+                placeholder="Message or @mention..."
                 aria-label="Message"
                 className="sb-input py-1.5 text-[13.5px]"
               />

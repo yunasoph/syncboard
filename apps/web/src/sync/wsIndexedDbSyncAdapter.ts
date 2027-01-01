@@ -68,6 +68,7 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
 
   private readonly statusListeners = new Set<(status: BoardSyncStatus) => void>();
   private readonly peerListeners = new Set<(peers: readonly RemotePeerPresence[]) => void>();
+  private readonly packetListeners = new Set<(msg: Record<string, unknown>) => void>();
 
   constructor(options: WsSyncAdapterOptions) {
     this.roomCode = options.roomCode.toUpperCase();
@@ -186,6 +187,19 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     this.peerListeners.add(listener);
     return () => {
       this.peerListeners.delete(listener);
+    };
+  }
+
+  sendPacket(payload: Record<string, unknown>): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(payload));
+    return true;
+  }
+
+  subscribePackets(listener: (msg: Record<string, unknown>) => void): () => void {
+    this.packetListeners.add(listener);
+    return () => {
+      this.packetListeners.delete(listener);
     };
   }
 
@@ -384,6 +398,7 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
 
       this.updatePeersFromArray(msg['peers']);
       this.emitStatus('synced');
+      this.emitPacket({ type: 'SYNC_WELCOME' });
       this.flushOutboxNow();
       return;
     }
@@ -457,6 +472,15 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     if (type === 'ERROR') {
       const message = typeof msg['message'] === 'string' ? msg['message'] : 'Sync error';
       this.onErrorToast?.(message);
+      return;
+    }
+
+    this.emitPacket(msg);
+  }
+
+  private emitPacket(msg: Record<string, unknown>): void {
+    for (const listener of this.packetListeners) {
+      listener(msg);
     }
   }
 
