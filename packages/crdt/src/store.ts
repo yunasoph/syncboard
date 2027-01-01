@@ -233,6 +233,7 @@ export class CRDTStore {
 
   private readonly undoStack: UndoBatch[] = [];
   private readonly redoStack: UndoBatch[] = [];
+  private readonly recordedUndoBatchIds = new Set<string>();
 
   private opSeq = 0;
   private batchSeq = 0;
@@ -414,6 +415,72 @@ export class CRDTStore {
     }
 
     if (appliedOps.length > 0) {
+      this.notify(appliedOps, 'remote');
+    }
+    return wonCount;
+  }
+
+  /**
+   * Applies an external server-generated batch of creation ops (e.g. an AI
+   * diagram committed atomically by the server) idempotently and records it as
+   * a single undoable batch on this client's undo stack. Emits 'remote' so the
+   * sync adapter does not re-broadcast ops the server already fanned out.
+   */
+  applyExternalUndoableBatch(ops: readonly CRDTOp[], batchId?: string): number {
+    if (ops.length === 0) return 0;
+    let wonCount = 0;
+    const appliedOps: CRDTOp[] = [];
+
+    for (const op of ops) {
+      if (this.seenOpIds.has(op.opId)) continue;
+      this.seenOpIds.add(op.opId);
+      if (op.clientId !== this.clientId) {
+        this.clock.receive(op.hlc);
+      }
+      const storedOp: CRDTOp = {
+        ...op,
+        hlc: cloneHLC(op.hlc),
+        value: cloneValue(op.value),
+      };
+      this.opLog.push(storedOp);
+      if (applyOpToMap(this.elements, storedOp)) {
+        wonCount += 1;
+      }
+      appliedOps.push(storedOp);
+    }
+
+    const effectiveBatchId = batchId ?? ops[0]!.batchId;
+    const recordedNewUndo = !this.recordedUndoBatchIds.has(effectiveBatchId);
+    if (recordedNewUndo) {
+      this.recordedUndoBatchIds.add(effectiveBatchId);
+      const deltas = new Map<string, UndoFieldDelta>();
+      for (const op of ops) {
+        const key = deltaKey(op.elementId, op.field);
+        if (op.field === FIELD_DELETED) {
+          deltas.set(key, {
+            elementId: op.elementId,
+            kind: op.kind,
+            field: op.field,
+            prevExists: false,
+            prevValue: true,
+            nextValue: cloneValue(op.value),
+          });
+        } else {
+          deltas.set(key, {
+            elementId: op.elementId,
+            kind: op.kind,
+            field: op.field,
+            prevExists: false,
+            prevValue: undefined,
+            nextValue: cloneValue(op.value),
+          });
+        }
+      }
+      this.undoStack.push({ batchId: effectiveBatchId, deltas });
+      this.redoStack.length = 0;
+    }
+
+    if (appliedOps.length > 0 || recordedNewUndo) {
       this.notify(appliedOps, 'remote');
     }
     return wonCount;
