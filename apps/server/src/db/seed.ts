@@ -158,6 +158,132 @@ export function buildSprintData(): { elements: CRDTElement[]; ops: CRDTOp[] } {
   };
 }
 
+export function buildProductLaunchBrainstormData(): { elements: CRDTElement[]; ops: CRDTOp[] } {
+  const store = new CRDTStore('seed-brainstorm', { now: () => 1_700_000_000_000 });
+  const batchId = 'starter-brainstorm';
+
+  const frames = [
+    { id: 'frame-hook', title: '1. Positioning & Hook', x: 40, y: 60, w: 280, h: 360 },
+    { id: 'frame-channels', title: '2. Launch Channels', x: 360, y: 60, w: 280, h: 360 },
+    { id: 'frame-checklist', title: '3. Ship Checklist', x: 680, y: 60, w: 280, h: 360 },
+  ];
+  frames.forEach((f) => {
+    store.createElement({
+      id: f.id,
+      kind: 'frame',
+      batchId,
+      recordUndo: false,
+      props: {
+        x: f.x,
+        y: f.y,
+        width: f.w,
+        height: f.h,
+        title: f.title,
+        fill: 'rgba(247, 248, 252, 0.78)',
+        stroke: '#cfd3e6',
+      },
+    });
+  });
+
+  const stickies = [
+    { id: 'sticky-hook', x: 64, y: 120, color: '#ffe45c', rot: -0.025, text: 'Headline: "Sketch while you speak — local-first whiteboard with zero lag."' },
+    { id: 'sticky-demo', x: 64, y: 266, color: '#dbeafe', rot: 0.018, text: '45s silent demo: Chaos partition heal -> Time-Travel -> Pin fly-to -> AI layout.' },
+    { id: 'sticky-hn', x: 384, y: 120, color: '#c7f9e8', rot: 0.014, text: 'Show HN post with open fuzz test & 50-peer WebSocket latency numbers.' },
+    { id: 'sticky-x', x: 384, y: 266, color: '#e5dbff', rot: -0.02, text: 'Short GIF thread comparing R-tree culling at 1,500 objects vs full scan.' },
+    { id: 'sticky-bench', x: 704, y: 120, color: '#ffd6d6', rot: 0.016, text: 'Run k6 WS fan-out benchmark and lock p95 < 40ms SLO.' },
+    { id: 'sticky-atlas', x: 704, y: 266, color: '#c7f9e8', rot: -0.015, text: 'Enable daily /health watchdog ping to keep MongoDB Atlas M0 active.' },
+  ];
+  stickies.forEach((s) => {
+    store.createElement({
+      id: s.id,
+      kind: 'sticky',
+      batchId,
+      recordUndo: false,
+      props: {
+        x: s.x,
+        y: s.y,
+        width: 232,
+        height: 122,
+        rotation: s.rot,
+        noteColor: s.color,
+        text: s.text,
+      },
+    });
+  });
+
+  // Freehand ink accents (underline & curved sketch highlight)
+  store.createElement({
+    id: 'sketch-underline',
+    kind: 'freehand',
+    batchId,
+    recordUndo: false,
+    props: {
+      stroke: '#c9324a',
+      strokeWidth: 4,
+      highlighter: false,
+      points: [
+        [58, 448], [130, 442], [210, 450], [290, 444], [350, 448],
+      ],
+    },
+  });
+  store.createElement({
+    id: 'sketch-highlight',
+    kind: 'freehand',
+    batchId,
+    recordUndo: false,
+    props: {
+      stroke: '#4438d6',
+      strokeWidth: 3,
+      highlighter: false,
+      points: [
+        [692, 442], [755, 454], [835, 446], [912, 452], [952, 444],
+      ],
+    },
+  });
+
+  // Magnetic connectors linking launch narrative across frames
+  const links: Array<{ id: string; src: string; tgt: string; label: string; z: string }> = [
+    { id: 'bs-edge-1', src: 'sticky-hook', tgt: 'sticky-hn', label: 'Lead with', z: 'd0' },
+    { id: 'bs-edge-2', src: 'sticky-hn', tgt: 'sticky-bench', label: 'Proof', z: 'd1' },
+  ];
+  for (const e of links) {
+    store.createElement({
+      id: e.id,
+      kind: 'arrow',
+      batchId,
+      recordUndo: false,
+      props: {
+        start: { x: 0, y: 0 },
+        end: { x: 100, y: 0 },
+        sourceId: e.src,
+        sourcePort: 'e',
+        targetId: e.tgt,
+        targetPort: 'w',
+        routing: 'curved',
+        endArrow: true,
+        animated: true,
+        label: e.label,
+        stroke: '#5a5e8a',
+        strokeWidth: 2,
+        strokeStyle: 'dashed',
+      },
+    });
+  }
+
+  return {
+    elements: store.getSnapshot(),
+    ops: [...store.getOpLog()],
+  };
+}
+
+export function buildProductLaunchBrainstormSnapshot(): CRDTElement[] {
+  return buildProductLaunchBrainstormData().elements;
+}
+
+export function buildChaosPlaygroundData(): { elements: CRDTElement[]; ops: CRDTOp[] } {
+  return { elements: [], ops: [] };
+}
+
 export function buildSprintSnapshot(): CRDTElement[] {
   return buildSprintData().elements;
 }
@@ -166,11 +292,27 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
   const demos: Array<{
     slug: string;
     title: string;
-    starter: 'rate-limiter' | 'sprint';
+    starter: BoardDoc['starter'];
     build: () => { elements: CRDTElement[]; ops: CRDTOp[] };
   }> = [
-    { slug: 'SYNC-3KQ8M', title: 'Rate limiter architecture', starter: 'rate-limiter', build: buildRateLimiterData },
-    { slug: 'SYNC-7X29P', title: 'Sprint planning board', starter: 'sprint', build: buildSprintData },
+    {
+      slug: 'SYNC-3KQ8M',
+      title: 'Distributed Rate Limiter Architecture',
+      starter: 'rate-limiter',
+      build: buildRateLimiterData,
+    },
+    {
+      slug: 'SYNC-4PL8B',
+      title: 'Product Launch Brainstorm',
+      starter: 'brainstorm',
+      build: buildProductLaunchBrainstormData,
+    },
+    {
+      slug: 'SYNC-9CH0S',
+      title: 'Blank Chaos Playground',
+      starter: 'blank',
+      build: buildChaosPlaygroundData,
+    },
   ];
 
   for (const demo of demos) {
@@ -195,14 +337,16 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
       createdAt: now,
     };
     await storage.createBoard(board);
-    const opDocs: BoardOpDoc[] = ops.map((op, idx) => ({
-      ...op,
-      _id: `${board._id}:${op.opId}`,
-      boardId: board._id,
-      seq: idx + 1,
-      createdAt: new Date(now.getTime() + idx),
-    }));
-    await storage.insertOps(opDocs);
+    if (ops.length > 0) {
+      const opDocs: BoardOpDoc[] = ops.map((op, idx) => ({
+        ...op,
+        _id: `${board._id}:${op.opId}`,
+        boardId: board._id,
+        seq: idx + 1,
+        createdAt: new Date(now.getTime() + idx),
+      }));
+      await storage.insertOps(opDocs);
+    }
     await storage.insertSnapshot({
       _id: `snap-${demo.slug}-0`,
       boardId: board._id,
@@ -251,6 +395,60 @@ export async function seedDefaultDemoBoards(storage: ServerStorage): Promise<voi
           zoom: 1.25,
         },
         createdAt: new Date(baseTime + 45_000),
+      });
+    } else if (demo.slug === 'SYNC-4PL8B') {
+      const baseTime = now.getTime() - 90_000;
+      await storage.insertChatMessage({
+        _id: `${board._id}:seed-bs-1`,
+        boardId: board._id,
+        messageId: 'seed-bs-1',
+        senderId: 'seed-maya',
+        senderName: 'Maya',
+        senderColor: '#4438d6',
+        recipient: 'Everyone',
+        text: 'Love the hero tagline @Everyone — let us keep the demo video under 45 seconds.',
+        mentions: ['Everyone'],
+        viewportPin: {
+          elementId: 'sticky-hook',
+          label: 'Pin: Positioning Hook',
+          x: 180,
+          y: 181,
+          zoom: 1.2,
+        },
+        createdAt: new Date(baseTime),
+      });
+      await storage.insertChatMessage({
+        _id: `${board._id}:seed-bs-2`,
+        boardId: board._id,
+        messageId: 'seed-bs-2',
+        senderId: 'seed-arjun',
+        senderName: 'Arjun',
+        senderColor: '#1f9d55',
+        recipient: 'Everyone',
+        text: 'Benchmark results go right into @Maya launch checklist card.',
+        mentions: ['Maya'],
+        viewportPin: {
+          elementId: 'frame-checklist',
+          label: 'Pin: Ship Checklist',
+          x: 820,
+          y: 240,
+          zoom: 1.15,
+        },
+        createdAt: new Date(baseTime + 30_000),
+      });
+    } else if (demo.slug === 'SYNC-9CH0S') {
+      await storage.insertChatMessage({
+        _id: `${board._id}:seed-chaos-1`,
+        boardId: board._id,
+        messageId: 'seed-chaos-1',
+        senderId: 'seed-syncboard',
+        senderName: 'SyncBoard',
+        senderColor: '#4438d6',
+        recipient: 'Everyone',
+        text: 'Blank playground ready @Everyone — click Chaos in the top bar to split into Peer A and Peer B, disconnect, edit concurrently, then Reconnect.',
+        mentions: ['Everyone'],
+        viewportPin: null,
+        createdAt: now,
       });
     }
   }

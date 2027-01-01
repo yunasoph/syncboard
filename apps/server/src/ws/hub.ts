@@ -64,6 +64,16 @@ function sendJson(ws: WebSocket, payload: unknown): void {
   }
 }
 
+function broadcastJson(room: RoomRuntime, payload: unknown, excludePeerId?: string): void {
+  const encoded = JSON.stringify(payload);
+  for (const peer of room.clients.values()) {
+    if (peer.peerId === excludePeerId) continue;
+    if (peer.ws.readyState === WebSocket.OPEN) {
+      peer.ws.send(encoded);
+    }
+  }
+}
+
 function extractMentions(text: string): string[] {
   const seen = new Set<string>();
   const regex = /@([a-zA-Z0-9_.-]+)/g;
@@ -503,15 +513,16 @@ export class SyncWebSocketHub {
         room.board.latestSeq = room.latestSeq;
         await this.storage.updateBoard(room.board.slug, { latestSeq: room.latestSeq });
 
-        for (const peer of room.clients.values()) {
-          if (peer.peerId === client.peerId) continue;
-          sendJson(peer.ws, {
+        broadcastJson(
+          room,
+          {
             type: 'OP_BATCH',
             senderId: client.peerId,
             ops: acceptedDocs,
             latestSeq: room.latestSeq,
-          });
-        }
+          },
+          client.peerId,
+        );
 
         if (!room.compacting) {
           room.compacting = true;
@@ -542,10 +553,7 @@ export class SyncWebSocketHub {
         client.presence.selectedIds = msg['selectedIds'].filter((x): x is string => typeof x === 'string');
       }
 
-      for (const peer of room.clients.values()) {
-        if (peer.peerId === client.peerId) continue;
-        sendJson(peer.ws, { type: 'PRESENCE', peer: client.presence });
-      }
+      broadcastJson(room, { type: 'PRESENCE', peer: client.presence }, client.peerId);
       return;
     }
 
