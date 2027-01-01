@@ -24,6 +24,9 @@ export interface ServerConfig {
   githubClientSecret: string;
   googleClientId: string;
   googleClientSecret: string;
+  livekitUrl: string;
+  livekitApiKey: string;
+  livekitApiSecret: string;
 }
 
 export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -44,5 +47,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     githubClientSecret: overrides.githubClientSecret ?? (process.env['GITHUB_CLIENT_SECRET'] ?? ''),
     googleClientId: overrides.googleClientId ?? (process.env['GOOGLE_CLIENT_ID'] ?? ''),
     googleClientSecret: overrides.googleClientSecret ?? (process.env['GOOGLE_CLIENT_SECRET'] ?? ''),
+    livekitUrl: overrides.livekitUrl ?? (process.env['LIVEKIT_URL'] ?? ''),
+    livekitApiKey: overrides.livekitApiKey ?? (process.env['LIVEKIT_API_KEY'] ?? ''),
+    livekitApiSecret: overrides.livekitApiSecret ?? (process.env['LIVEKIT_API_SECRET'] ?? ''),
   };
 }

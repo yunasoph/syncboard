@@ -6,6 +6,7 @@ import { loadConfig, type ServerConfig } from './config.js';
 import { seedDefaultDemoBoards } from './db/seed.js';
 import type { ServerStorage } from './db/types.js';
 import { registerBoardRoutes } from './routes/boards.js';
+import { registerRtcRoutes } from './routes/rtc.js';
 import { SyncWebSocketHub } from './ws/hub.js';
 
 export interface ServerBundle {
@@ -57,6 +58,7 @@ export async function buildServer(
 
   await registerAuthRoutes(app, storage, config);
   await registerBoardRoutes(app, storage, config, hub);
+  await registerRtcRoutes(app, storage, config, hub);
 
   app.addHook('onClose', async () => {
     await hub.close();
