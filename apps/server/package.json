@@ -13,13 +13,16 @@
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
     "@fastify/cors": "^10.0.2",
+    "@google/genai": "^3.12.0",
     "@noble/hashes": "^1.7.1",
     "@syncboard/crdt": "workspace:*",
+    "elkjs": "^0.12.2",
     "fastify": "^5.2.1",
     "jose": "^6.0.8",
     "livekit-server-sdk": "^2.21.0",
     "mongodb": "^6.14.2",
-    "ws": "^8.18.1"
+    "ws": "^8.18.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.13.5",

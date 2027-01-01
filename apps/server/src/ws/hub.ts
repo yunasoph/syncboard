@@ -195,6 +195,77 @@ export class SyncWebSocketHub {
     return false;
   }
 
+  async getRoomElements(slug: string): Promise<CRDTElement[]> {
+    const room = await this.getOrLoadRoom(slug);
+    if (!room) return [];
+    return room.store.getElements();
+  }
+
+  async commitServerElements(
+    slug: string,
+    batchId: string,
+    specs: ReadonlyArray<{
+      id: string;
+      kind: CRDTElement['kind'];
+      zIndex?: string;
+      props: Record<string, unknown>;
+    }>,
+  ): Promise<{ ops: BoardOpDoc[]; latestSeq: number } | null> {
+    const room = await this.getOrLoadRoom(slug);
+    if (!room || specs.length === 0) return null;
+
+    const generatedOps: CRDTOp[] = [];
+    for (const spec of specs) {
+      const ops = room.store.createElement({
+        id: spec.id,
+        kind: spec.kind,
+        zIndex: spec.zIndex,
+        props: spec.props,
+        batchId,
+        recordUndo: false,
+      });
+      generatedOps.push(...ops);
+    }
+
+    const acceptedDocs: BoardOpDoc[] = [];
+    for (const op of generatedOps) {
+      if (room.seenOpIds.has(op.opId)) continue;
+      room.seenOpIds.add(op.opId);
+      room.latestSeq += 1;
+      acceptedDocs.push({
+        ...op,
+        _id: `${room.board._id}:${op.opId}`,
+        boardId: room.board._id,
+        seq: room.latestSeq,
+        createdAt: new Date(),
+      });
+    }
+
+    if (acceptedDocs.length > 0) {
+      await this.storage.insertOps(acceptedDocs);
+      room.board.latestSeq = room.latestSeq;
+      await this.storage.updateBoard(room.board.slug, { latestSeq: room.latestSeq });
+
+      for (const peer of room.clients.values()) {
+        sendJson(peer.ws, {
+          type: 'OP_BATCH',
+          senderId: 'server-ai',
+          ops: acceptedDocs,
+          latestSeq: room.latestSeq,
+        });
+      }
+
+      if (!room.compacting) {
+        room.compacting = true;
+        void compactBoardIfNeeded(room, this.storage).finally(() => {
+          room.compacting = false;
+        });
+      }
+    }
+
+    return { ops: acceptedDocs, latestSeq: room.latestSeq };
+  }
+
   private async getOrLoadRoom(slug: string): Promise<RoomRuntime | null> {
     const key = slug.toUpperCase();
     const existing = this.rooms.get(key);

@@ -27,6 +27,16 @@ export interface ServerConfig {
   livekitUrl: string;
   livekitApiKey: string;
   livekitApiSecret: string;
+  llmApiKey: string;
+  llmModel: string;
+}
+
+function normalizeLlmModel(raw: string | undefined): string {
+  const cleaned = (raw ?? '').trim();
+  if (!cleaned || cleaned.startsWith('gemini-2.') || cleaned.startsWith('gemini-1.')) {
+    return 'gemini-3.5-flash-lite';
+  }
+  return cleaned;
 }
 
 export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -50,5 +60,9 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     livekitUrl: overrides.livekitUrl ?? (process.env['LIVEKIT_URL'] ?? ''),
     livekitApiKey: overrides.livekitApiKey ?? (process.env['LIVEKIT_API_KEY'] ?? ''),
     livekitApiSecret: overrides.livekitApiSecret ?? (process.env['LIVEKIT_API_SECRET'] ?? ''),
+    llmApiKey:
+      overrides.llmApiKey ??
+      (process.env['LLM_API_KEY'] ?? process.env['GEMINI_API_KEY'] ?? ''),
+    llmModel: normalizeLlmModel(overrides.llmModel ?? process.env['LLM_MODEL']),
   };
 }

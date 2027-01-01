@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { BoardSession, BoardSessionSnapshot } from '../session/boardSession';
 import { BrandMark, SvgIcon, TOOL_ICONS } from './Icons';
+import { SyncStatusPill } from './SyncStatusPill';
 
 interface RoomHeaderProps {
   session: BoardSession;
@@ -13,7 +14,7 @@ interface RoomHeaderProps {
   onOpenTemplates: () => void;
   onOpenAi: () => void;
   onOpenExport: () => void;
-  onCopyRoomCode: () => void;
+  onOpenShare: () => void;
   onRenameRoom: (title: string) => void;
   onLeave: () => void;
 }
@@ -29,7 +30,7 @@ export function RoomHeader({
   onOpenTemplates,
   onOpenAi,
   onOpenExport,
-  onCopyRoomCode,
+  onOpenShare,
   onRenameRoom,
   onLeave,
 }: RoomHeaderProps) {
@@ -91,40 +92,21 @@ export function RoomHeader({
       <button
         type="button"
         className="sb-btn font-mono-tab shrink-0 px-2 py-1 text-[11.5px] font-medium"
-        onClick={onCopyRoomCode}
-        title="Copy room ID"
-        aria-label="Copy room ID"
+        onClick={onOpenShare}
+        title="Share room & permissions"
+        aria-label="Share room and permissions"
       >
+        <SvgIcon paths={TOOL_ICONS.copy} size={12} />
         {snapshot.roomCode}
       </button>
 
-      <button
-        type="button"
-        className="sb-btn sb-btn-ghost hidden shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-[11.5px] min-[1180px]:inline-flex"
-        style={{ color: 'var(--sb-mute)' }}
+      <SyncStatusPill
+        status={snapshot.syncStatus}
+        shortHash={snapshot.shortHash}
+        boardHash={snapshot.boardHash}
+        elementCount={snapshot.elementCount}
         onClick={() => session.togglePerfHud()}
-        title={`Sync: ${snapshot.syncStatus.label} · SHA-256: ${snapshot.boardHash} (click for FPS HUD)`}
-      >
-        <span
-          className="h-2 w-2 rounded-full"
-          style={{
-            background:
-              snapshot.syncStatus.state === 'synced' || snapshot.syncStatus.state === 'local-only'
-                ? 'var(--sb-green)'
-                : snapshot.syncStatus.state === 'connecting'
-                  ? 'var(--sb-amber)'
-                  : 'var(--sb-red)',
-          }}
-        />
-        <span className="font-medium" style={{ color: 'var(--sb-ink)' }}>
-          {snapshot.syncStatus.label}
-        </span>
-        <span className="h-3 w-px" style={{ background: 'var(--sb-line)' }} />
-        <span className="font-mono-tab" style={{ color: 'var(--sb-ink)' }}>
-          #{snapshot.shortHash}
-        </span>
-        <span>· {snapshot.elementCount}</span>
-      </button>
+      />
 
       <div className="min-w-2 flex-1" />
 

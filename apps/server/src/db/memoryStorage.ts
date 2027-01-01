@@ -225,6 +225,17 @@ export class MemoryStorage implements ServerStorage {
     return true;
   }
 
+  async countAiUsageSince(ipHash: string, since: Date): Promise<number> {
+    const sinceMs = since.getTime();
+    let count = 0;
+    for (const entry of this.aiLogs) {
+      if (entry.ipHash === ipHash && entry.createdAt.getTime() >= sinceMs) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
   async logAiUsage(log: AiUsageLogDoc): Promise<void> {
     this.aiLogs.push(clone(log));
   }

@@ -1,10 +1,12 @@
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { AiGraphGenerator } from './ai/llmClient.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { loadConfig, type ServerConfig } from './config.js';
 import { seedDefaultDemoBoards } from './db/seed.js';
 import type { ServerStorage } from './db/types.js';
+import { registerAiRoutes } from './routes/ai.js';
 import { registerBoardRoutes } from './routes/boards.js';
 import { registerRtcRoutes } from './routes/rtc.js';
 import { SyncWebSocketHub } from './ws/hub.js';
@@ -19,6 +21,7 @@ export interface ServerBundle {
 export async function buildServer(
   storage: ServerStorage,
   configOverrides: Partial<ServerConfig> = {},
+  options?: { aiGenerator?: AiGraphGenerator },
 ): Promise<ServerBundle> {
   const config = loadConfig(configOverrides);
   await storage.init();
@@ -59,6 +62,7 @@ export async function buildServer(
   await registerAuthRoutes(app, storage, config);
   await registerBoardRoutes(app, storage, config, hub);
   await registerRtcRoutes(app, storage, config, hub);
+  await registerAiRoutes(app, storage, config, hub, options?.aiGenerator);
 
   app.addHook('onClose', async () => {
     await hub.close();

@@ -122,5 +122,6 @@ export interface ServerStorage {
   ): Promise<{ messages: ChatMessageDoc[]; hasMore: boolean }>;
   insertChatMessage(msg: ChatMessageDoc): Promise<{ inserted: boolean; doc: ChatMessageDoc }>;
   deleteChatMessage(boardId: string, messageId: string): Promise<boolean>;
+  countAiUsageSince(ipHash: string, since: Date): Promise<number>;
   logAiUsage(log: AiUsageLogDoc): Promise<void>;
 }
