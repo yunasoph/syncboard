@@ -26,6 +26,21 @@ interface ConnectedClient {
   presence: PeerPresenceState;
 }
 
+export const MAX_CALL_PARTICIPANTS = 6;
+
+export interface CallPeerState {
+  peerId: string;
+  userId: string;
+  displayName: string;
+  color: string;
+  muted: boolean;
+  cameraOff: boolean;
+  screenSharing: boolean;
+  handRaised: boolean;
+  isSpeaking: boolean;
+  joinedAt: string;
+}
+
 export interface RoomRuntime {
   board: BoardDoc;
   store: CRDTStore;
@@ -33,6 +48,7 @@ export interface RoomRuntime {
   lastCompactedSeq: number;
   seenOpIds: Set<string>;
   clients: Map<string, ConnectedClient>;
+  callPeers: Map<string, CallPeerState>;
   compacting: boolean;
 }
 
@@ -163,6 +179,22 @@ export class SyncWebSocketHub {
     return this.rooms.get(slug.toUpperCase())?.clients.size ?? 0;
   }
 
+  getActiveCallPeers(slug: string): CallPeerState[] {
+    const room = this.rooms.get(slug.toUpperCase());
+    if (!room) return [];
+    return Array.from(room.callPeers.values());
+  }
+
+  canUserJoinCall(slug: string, userId: string): boolean {
+    const room = this.rooms.get(slug.toUpperCase());
+    if (!room) return true;
+    if (room.callPeers.size < MAX_CALL_PARTICIPANTS) return true;
+    for (const peer of room.callPeers.values()) {
+      if (peer.userId === userId) return true;
+    }
+    return false;
+  }
+
   private async getOrLoadRoom(slug: string): Promise<RoomRuntime | null> {
     const key = slug.toUpperCase();
     const existing = this.rooms.get(key);
@@ -197,6 +229,7 @@ export class SyncWebSocketHub {
       lastCompactedSeq,
       seenOpIds,
       clients: new Map(),
+      callPeers: new Map(),
       compacting: false,
     };
     this.rooms.set(key, runtime);
@@ -272,11 +305,35 @@ export class SyncWebSocketHub {
 
     ws.on('close', () => {
       room.clients.delete(peerId);
+      if (room.callPeers.delete(peerId)) {
+        const callPeers = Array.from(room.callPeers.values());
+        for (const peer of room.clients.values()) {
+          sendJson(peer.ws, {
+            type: 'RTC_EVENT',
+            event: 'CALL_LEFT',
+            peerId,
+            userId: client.user.sub,
+            callPeers,
+          });
+        }
+      }
       this.broadcastPeers(room);
     });
 
     ws.on('error', () => {
       room.clients.delete(peerId);
+      if (room.callPeers.delete(peerId)) {
+        const callPeers = Array.from(room.callPeers.values());
+        for (const peer of room.clients.values()) {
+          sendJson(peer.ws, {
+            type: 'RTC_EVENT',
+            event: 'CALL_LEFT',
+            peerId,
+            userId: client.user.sub,
+            callPeers,
+          });
+        }
+      }
     });
   }
 
@@ -327,6 +384,7 @@ export class SyncWebSocketHub {
         snapshot,
         ops,
         peers,
+        callPeers: Array.from(room.callPeers.values()),
       });
       this.broadcastPeers(room);
       return;
@@ -487,6 +545,90 @@ export class SyncWebSocketHub {
         for (const peer of room.clients.values()) {
           sendJson(peer.ws, { type: 'CHAT_DELETE', messageId: rawId });
         }
+      }
+      return;
+    }
+
+    if (type === 'RTC_EVENT') {
+      const event = typeof msg['event'] === 'string' ? msg['event'] : '';
+      const allowed = new Set([
+        'CALL_JOINED',
+        'CALL_LEFT',
+        'TRACK_PUBLISHED',
+        'TRACK_UNPUBLISHED',
+        'SCREEN_SHARE_STARTED',
+        'SCREEN_SHARE_STOPPED',
+        'ACTIVE_SPEAKER',
+        'HAND_RAISED',
+      ]);
+      if (!allowed.has(event)) {
+        sendJson(client.ws, {
+          type: 'ERROR',
+          code: 'INVALID_RTC_EVENT',
+          message: `Unsupported RTC event: ${event}`,
+        });
+        return;
+      }
+
+      if (event === 'CALL_JOINED') {
+        if (!room.callPeers.has(client.peerId) && room.callPeers.size >= MAX_CALL_PARTICIPANTS) {
+          sendJson(client.ws, {
+            type: 'ERROR',
+            code: 'CALL_FULL',
+            message: 'Video call is full (max 6 participants).',
+          });
+          return;
+        }
+        const displayName =
+          typeof msg['displayName'] === 'string' && msg['displayName'].trim()
+            ? msg['displayName'].trim().slice(0, 48)
+            : client.user.name;
+        const existing = room.callPeers.get(client.peerId);
+        room.callPeers.set(client.peerId, {
+          peerId: client.peerId,
+          userId: client.user.sub,
+          displayName,
+          color: client.user.color,
+          muted: Boolean(msg['muted']),
+          cameraOff: Boolean(msg['cameraOff']),
+          screenSharing: existing?.screenSharing ?? false,
+          handRaised: existing?.handRaised ?? false,
+          isSpeaking: existing?.isSpeaking ?? false,
+          joinedAt: existing?.joinedAt ?? new Date().toISOString(),
+        });
+      } else if (event === 'CALL_LEFT') {
+        room.callPeers.delete(client.peerId);
+      } else {
+        const entry = room.callPeers.get(client.peerId);
+        if (entry) {
+          if (event === 'TRACK_PUBLISHED' || event === 'TRACK_UNPUBLISHED') {
+            const track = typeof msg['track'] === 'string' ? msg['track'] : '';
+            const published = event === 'TRACK_PUBLISHED';
+            if (track === 'audio') entry.muted = !published;
+            else if (track === 'video') entry.cameraOff = !published;
+            else if (track === 'screen') entry.screenSharing = published;
+          } else if (event === 'SCREEN_SHARE_STARTED') {
+            entry.screenSharing = true;
+          } else if (event === 'SCREEN_SHARE_STOPPED') {
+            entry.screenSharing = false;
+          } else if (event === 'ACTIVE_SPEAKER') {
+            entry.isSpeaking = Boolean(msg['speaking']);
+          } else if (event === 'HAND_RAISED') {
+            entry.handRaised = Boolean(msg['raised']);
+          }
+        }
+      }
+
+      const callPeers = Array.from(room.callPeers.values());
+      for (const peer of room.clients.values()) {
+        sendJson(peer.ws, {
+          type: 'RTC_EVENT',
+          event,
+          peerId: client.peerId,
+          userId: client.user.sub,
+          payload: msg,
+          callPeers,
+        });
       }
     }
   }

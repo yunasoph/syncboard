@@ -12,6 +12,7 @@
   "dependencies": {
     "@syncboard/crdt": "workspace:*",
     "idb": "^8.0.2",
+    "livekit-client": "^2.26.3",
     "rbush": "^4.0.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

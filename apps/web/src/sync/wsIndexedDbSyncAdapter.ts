@@ -114,8 +114,9 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
       this.reconnectTimer = null;
     }
     if (this.ws) {
-      this.ws.close(1000, 'Client disconnect');
+      const oldWs = this.ws;
       this.ws = null;
+      oldWs.close(1000, 'Client disconnect');
     }
   }
 
@@ -201,6 +202,10 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     return () => {
       this.packetListeners.delete(listener);
     };
+  }
+
+  getSelfPeerId(): string | null {
+    return this.selfPeerId;
   }
 
   setTitle(title: string): void {
@@ -325,15 +330,18 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     this.emitStatus('connecting');
 
     ws.addEventListener('open', () => {
+      if (this.ws !== ws) return;
       this.reconnectAttempt = 0;
       ws.send(JSON.stringify({ type: 'SYNC_HELLO', lastSeq: this.lastSeq }));
     });
 
     ws.addEventListener('message', (event) => {
+      if (this.ws !== ws) return;
       void this.handleServerMessage(String(event.data));
     });
 
     ws.addEventListener('close', () => {
+      if (this.ws !== ws) return;
       this.ws = null;
       this.peers.clear();
       this.emitPeers();
@@ -344,6 +352,7 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     });
 
     ws.addEventListener('error', () => {
+      if (this.ws !== ws) return;
       this.emitStatus('offline');
     });
   }
@@ -398,7 +407,11 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
 
       this.updatePeersFromArray(msg['peers']);
       this.emitStatus('synced');
-      this.emitPacket({ type: 'SYNC_WELCOME' });
+      this.emitPacket({
+        type: 'SYNC_WELCOME',
+        peerId: this.selfPeerId,
+        callPeers: msg['callPeers'],
+      });
       this.flushOutboxNow();
       return;
     }
