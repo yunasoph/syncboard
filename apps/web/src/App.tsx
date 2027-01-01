@@ -29,6 +29,48 @@ function parseHashLocation(): { route: AppRoute; code: string | null } {
   return { route: 'home', code: null };
 }
 
+function fallbackRoomForCode(code: string): RoomSummary {
+  const normalized = code.trim().toUpperCase();
+  if (normalized === 'SYNC-3KQ8M') {
+    return {
+      id: 'board-SYNC-3KQ8M',
+      code: 'SYNC-3KQ8M',
+      title: 'Distributed Rate Limiter Architecture',
+      participantCount: 3,
+      starter: 'rate-limiter',
+      updatedAt: Date.now(),
+    };
+  }
+  if (normalized === 'SYNC-4PL8B') {
+    return {
+      id: 'board-SYNC-4PL8B',
+      code: 'SYNC-4PL8B',
+      title: 'Product Launch Brainstorm',
+      participantCount: 2,
+      starter: 'brainstorm',
+      updatedAt: Date.now(),
+    };
+  }
+  if (normalized === 'SYNC-9CH0S') {
+    return {
+      id: 'board-SYNC-9CH0S',
+      code: 'SYNC-9CH0S',
+      title: 'Blank Chaos Playground',
+      participantCount: 1,
+      starter: 'blank',
+      updatedAt: Date.now(),
+    };
+  }
+  return {
+    id: `room-${normalized}`,
+    code: normalized,
+    title: `Room ${normalized}`,
+    participantCount: 1,
+    starter: 'blank',
+    updatedAt: Date.now(),
+  };
+}
+
 export function App() {
   const authPort = useMemo(() => new HybridAuthSessionAdapter(), []);
   const roomPort = useMemo(() => new HybridRoomDirectoryAdapter(authPort), [authPort]);
@@ -41,14 +83,8 @@ export function App() {
     const list = roomPort.listRooms();
     if (initialLoc.code) {
       return (
-        list.find((r) => r.code.toUpperCase() === initialLoc.code) ?? {
-          id: `room-${initialLoc.code}`,
-          code: initialLoc.code,
-          title: `Room ${initialLoc.code}`,
-          participantCount: 1,
-          starter: initialLoc.code === 'SYNC-3KQ8M' ? 'rate-limiter' : 'blank',
-          updatedAt: Date.now(),
-        }
+        list.find((r) => r.code.toUpperCase() === initialLoc.code) ??
+        fallbackRoomForCode(initialLoc.code)
       );
     }
     return (
@@ -94,16 +130,7 @@ export function App() {
       setRoute(parsed.route);
       if (parsed.code) {
         const match = roomPort.findByCode(parsed.code);
-        setActiveRoom(
-          match ?? {
-            id: `room-${parsed.code}`,
-            code: parsed.code,
-            title: `Room ${parsed.code}`,
-            participantCount: 1,
-            starter: parsed.code === 'SYNC-3KQ8M' ? 'rate-limiter' : 'blank',
-            updatedAt: Date.now(),
-          },
-        );
+        setActiveRoom(match ?? fallbackRoomForCode(parsed.code));
       }
     };
     window.addEventListener('hashchange', onHash);
@@ -260,9 +287,14 @@ export function App() {
       <LandingPage
         onNavigate={navigate}
         onOpenDemo={() => {
-          const demo = roomPort.findByCode('SYNC-3KQ8M') ?? roomPort.listRooms()[0]!;
+          const demo = roomPort.findByCode('SYNC-3KQ8M') ?? fallbackRoomForCode('SYNC-3KQ8M');
           setActiveRoom(demo);
           navigate('room', demo.code);
+        }}
+        onOpenRoomCode={(code) => {
+          const match = roomPort.findByCode(code) ?? fallbackRoomForCode(code);
+          setActiveRoom(match);
+          navigate('room', match.code);
         }}
       />
     );

@@ -2,7 +2,7 @@ import type { CRDTElement, CRDTOp } from '@syncboard/crdt';
 
 export type BoardVisibility = 'PUBLIC_EDIT' | 'PUBLIC_VIEW' | 'PRIVATE';
 export type BoardRole = 'OWNER' | 'EDITOR' | 'VIEWER';
-export type BoardStarter = 'rate-limiter' | 'sprint' | 'blank';
+export type BoardStarter = 'rate-limiter' | 'brainstorm' | 'sprint' | 'blank';
 
 export interface UserDoc {
   _id: string;

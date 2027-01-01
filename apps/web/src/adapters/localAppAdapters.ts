@@ -18,19 +18,27 @@ function defaultRooms(): RoomSummary[] {
   const now = Date.now();
   return [
     {
-      id: 'room-rate-limiter',
+      id: 'board-SYNC-3KQ8M',
       code: 'SYNC-3KQ8M',
-      title: 'Rate limiter architecture',
+      title: 'Distributed Rate Limiter Architecture',
       participantCount: 3,
       starter: 'rate-limiter',
-      updatedAt: now - 120_000,
+      updatedAt: now - 60_000,
     },
     {
-      id: 'room-sprint',
-      code: 'SYNC-7X29P',
-      title: 'Sprint planning board',
-      participantCount: 4,
-      starter: 'sprint',
+      id: 'board-SYNC-4PL8B',
+      code: 'SYNC-4PL8B',
+      title: 'Product Launch Brainstorm',
+      participantCount: 2,
+      starter: 'brainstorm',
+      updatedAt: now - 1_800_000,
+    },
+    {
+      id: 'board-SYNC-9CH0S',
+      code: 'SYNC-9CH0S',
+      title: 'Blank Chaos Playground',
+      participantCount: 1,
+      starter: 'blank',
       updatedAt: now - 3_600_000,
     },
   ];

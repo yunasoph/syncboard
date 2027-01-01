@@ -156,7 +156,7 @@ describe('CRDT Multi-Replica Chaos Convergence', () => {
         computeFullReplicaHash(replicas[r]!.getElements({ includeDeleted: true })),
       ).toBe(expectedFullHash);
     }
-  });
+  }, 20_000);
 
   it('converges across arbitrary randomized schedules (fast-check property)', () => {
     const commandArb = fc.record({

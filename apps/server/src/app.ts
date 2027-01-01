@@ -29,8 +29,19 @@ export async function buildServer(
 
   const app = Fastify({ logger: false });
 
+  const allowedOrigins = Array.from(
+    new Set([
+      ...config.corsOrigin
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ]),
+  );
+
   await app.register(cors, {
-    origin: [config.corsOrigin, 'http://localhost:5173', 'http://127.0.0.1:5173'],
+    origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   });

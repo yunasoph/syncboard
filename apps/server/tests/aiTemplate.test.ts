@@ -101,7 +101,7 @@ describe('POST /api/v1/boards/:slug/ai-template (ELK.js + Rate Limits + RBAC)', 
 
   it('lays out compound VPC architectures with zero overlap, single batchId, and WS broadcast', async () => {
     const guest = (await bundle.app.inject({ method: 'POST', url: '/api/v1/auth/guest' })).json();
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?boardId=SYNC-7X29P&token=${guest.accessToken}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?boardId=SYNC-4PL8B&token=${guest.accessToken}`);
     await new Promise<void>((resolve) => ws.once('open', () => resolve()));
     const welcomeP = waitForMsg(ws, 'SYNC_WELCOME');
     ws.send(JSON.stringify({ type: 'SYNC_HELLO', lastSeq: 0 }));
@@ -110,7 +110,7 @@ describe('POST /api/v1/boards/:slug/ai-template (ELK.js + Rate Limits + RBAC)', 
     const batchP = waitForMsg(ws, 'OP_BATCH');
     const res = await bundle.app.inject({
       method: 'POST',
-      url: '/api/v1/boards/SYNC-7X29P/ai-template',
+      url: '/api/v1/boards/SYNC-4PL8B/ai-template',
       headers: { authorization: `Bearer ${guest.accessToken}` },
       payload: { prompt: 'Design a URL shortener with Redis cache and sharded Postgres' },
     });
@@ -141,7 +141,7 @@ describe('POST /api/v1/boards/:slug/ai-template (ELK.js + Rate Limits + RBAC)', 
     expect(wsBatch.ops.length).toBe(body.ops.length);
 
     // Check zero pairwise overlap among laid-out leaf nodes and VPC containment
-    const elements = await bundle.hub.getRoomElements('SYNC-7X29P');
+    const elements = await bundle.hub.getRoomElements('SYNC-4PL8B');
     const generated = elements.filter((el) => body.elementIds.includes(el.id));
     const vpc = generated.find((el) => el.props['archKind']?.value === 'vpc_group');
     expect(vpc).toBeDefined();
@@ -179,12 +179,12 @@ describe('POST /api/v1/boards/:slug/ai-template (ELK.js + Rate Limits + RBAC)', 
   it('lays out grid_columns retro boards without overlapping cards', async () => {
     const res = await bundle.app.inject({
       method: 'POST',
-      url: '/api/v1/boards/SYNC-7X29P/ai-template',
+      url: '/api/v1/boards/SYNC-4PL8B/ai-template',
       payload: { prompt: '4 column sprint retro board' },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json() as { elementIds: string[] };
-    const elements = (await bundle.hub.getRoomElements('SYNC-7X29P')).filter((e) =>
+    const elements = (await bundle.hub.getRoomElements('SYNC-4PL8B')).filter((e) =>
       body.elementIds.includes(e.id),
     );
     const stickies = elements.filter((e) => e.kind === 'sticky');

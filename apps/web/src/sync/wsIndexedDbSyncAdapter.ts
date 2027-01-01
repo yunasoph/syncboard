@@ -2,6 +2,7 @@ import type { CRDTElement, CRDTOp, CRDTStore } from '@syncboard/crdt';
 import { seedStarterRateLimiter, seedTemplateKanban } from '../adapters/localStandaloneAdapter';
 import type { BoardRole, BoardVisibility, RoomStarterKind } from '../ports/appPorts';
 import type { BoardSyncPort, BoardSyncStatus, BoardHistoryPayload, RemotePeerPresence } from '../ports/boardSyncPort';
+import { resolveApiUrl } from '../config/endpoints';
 import { getDefaultPersistenceStore, type LocalPersistenceStore } from './indexedDbStore';
 
 export interface WsSyncAdapterOptions {
@@ -222,7 +223,7 @@ export class WsIndexedDbSyncAdapter implements BoardSyncPort {
     try {
       const token = this.getToken();
       const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`/api/v1/boards/${encodeURIComponent(this.roomCode)}/history`, {
+      const res = await fetch(resolveApiUrl(`/boards/${encodeURIComponent(this.roomCode)}/history`), {
         headers,
         credentials: 'include',
       });

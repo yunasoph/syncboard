@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { canEditBoard, isBoardOwner, resolveBoardRole } from '../auth/rbac.js';
 import { getRequestUser } from '../auth/routes.js';
 import type { ServerConfig } from '../config.js';
-import { buildRateLimiterSnapshot, buildSprintSnapshot } from '../db/seed.js';
+import { buildProductLaunchBrainstormSnapshot, buildRateLimiterSnapshot, buildSprintSnapshot } from '../db/seed.js';
 import type { BoardDoc, BoardRole, BoardStarter, BoardVisibility, ServerStorage } from '../db/types.js';
 import type { SyncWebSocketHub } from '../ws/hub.js';
 
@@ -69,7 +69,10 @@ export async function registerBoardRoutes(
         ? body.visibility
         : 'PUBLIC_EDIT';
     const starter: BoardStarter =
-      body.starter === 'rate-limiter' || body.starter === 'sprint' || body.starter === 'blank'
+      body.starter === 'rate-limiter' ||
+      body.starter === 'brainstorm' ||
+      body.starter === 'sprint' ||
+      body.starter === 'blank'
         ? body.starter
         : 'blank';
 
@@ -101,7 +104,11 @@ export async function registerBoardRoutes(
 
     if (starter !== 'blank') {
       const elements =
-        starter === 'rate-limiter' ? buildRateLimiterSnapshot() : buildSprintSnapshot();
+        starter === 'rate-limiter'
+          ? buildRateLimiterSnapshot()
+          : starter === 'brainstorm'
+            ? buildProductLaunchBrainstormSnapshot()
+            : buildSprintSnapshot();
       await storage.insertSnapshot({
         _id: `snap-${board._id}-0`,
         boardId: board._id,
@@ -140,17 +147,17 @@ export async function registerBoardRoutes(
 
     let baseSeq = 0;
     let baseSnapshot: unknown[] = [];
+    let ops = await storage.getOpsAfterSeq(board._id, afterSeq, limit);
 
-    if (board.lastCompactedSeq > 0 && afterSeq < board.lastCompactedSeq) {
+    if (ops.length === 0 && board.lastCompactedSeq > 0 && afterSeq < board.lastCompactedSeq) {
       const snap = await storage.getLatestSnapshot(board._id);
       if (snap) {
         baseSeq = snap.seq;
         baseSnapshot = snap.elements;
+        ops = await storage.getOpsAfterSeq(board._id, Math.max(afterSeq, baseSeq), limit);
       }
     }
 
-    const effectiveAfter = Math.max(afterSeq, baseSeq);
-    const ops = await storage.getOpsAfterSeq(board._id, effectiveAfter, limit);
     const latestSeq = ops.length > 0 ? Math.max(board.latestSeq, ops[ops.length - 1]!.seq) : board.latestSeq;
 
     return {
