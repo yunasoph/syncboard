@@ -51,6 +51,7 @@ export interface BoardSyncPort {
   subscribePeers(listener: (peers: readonly RemotePeerPresence[]) => void): () => void;
   sendPacket?(payload: Record<string, unknown>): boolean;
   subscribePackets?(listener: (msg: Record<string, unknown>) => void): () => void;
+  getSelfPeerId?(): string | null;
   fetchHistory?(): Promise<BoardHistoryPayload>;
   resetDraft?(): void;
 }
