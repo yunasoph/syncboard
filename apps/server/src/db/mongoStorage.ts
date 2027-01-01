@@ -205,6 +205,10 @@ export class MongoStorage implements ServerStorage {
     return res.deletedCount > 0;
   }
 
+  async countAiUsageSince(ipHash: string, since: Date): Promise<number> {
+    return this.aiLogs.countDocuments({ ipHash, createdAt: { $gte: since } });
+  }
+
   async logAiUsage(log: AiUsageLogDoc): Promise<void> {
     await this.aiLogs.insertOne(log);
   }
