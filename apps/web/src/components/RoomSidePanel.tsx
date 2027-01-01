@@ -4,10 +4,12 @@ import type {
   Participant,
   RoomChatMessage,
 } from '../ports/appPorts';
+import type { RoomRtcSnapshot, RtcLayoutMode } from '../ports/rtcPort';
 import { SvgIcon, TOOL_ICONS } from './Icons';
+import { VideoMediaTile } from './VideoMediaTile';
 
 export type SidePanelTab = 'video' | 'chat' | 'people';
-export type VideoLayoutMode = 'gallery' | 'speaker' | 'split';
+export type VideoLayoutMode = RtcLayoutMode;
 
 interface RoomSidePanelProps {
   tab: SidePanelTab;
@@ -26,16 +28,13 @@ interface RoomSidePanelProps {
   onSendMessage: (recipient: string, text: string, attachPin: boolean) => void;
   onDeleteMessage: (id: string) => void;
   onJumpToPin: (msg: RoomChatMessage) => void;
-  inCall: boolean;
+  rtc: RoomRtcSnapshot;
   onJoinCall: () => void;
   onLeaveCall: () => void;
-  micOn: boolean;
   onToggleMic: () => void;
-  camOn: boolean;
   onToggleCam: () => void;
-  sharing: boolean;
   onToggleShare: () => void;
-  videoLayout: VideoLayoutMode;
+  onToggleHand: () => void;
   onVideoLayoutChange: (layout: VideoLayoutMode) => void;
   onOpenDevices: () => void;
   onOpenTheater: () => void;
@@ -87,16 +86,13 @@ export function RoomSidePanel({
   onSendMessage,
   onDeleteMessage,
   onJumpToPin,
-  inCall,
+  rtc,
   onJoinCall,
   onLeaveCall,
-  micOn,
   onToggleMic,
-  camOn,
   onToggleCam,
-  sharing,
   onToggleShare,
-  videoLayout,
+  onToggleHand,
   onVideoLayoutChange,
   onOpenDevices,
   onOpenTheater,
@@ -121,7 +117,7 @@ export function RoomSidePanel({
           className={`sb-btn flex-1 px-2 py-1.5 text-[13px] ${tab === 'video' ? 'sb-btn-active' : ''}`}
         >
           <SvgIcon paths={TOOL_ICONS.video} size={14} />
-          Video
+          Video{rtc.roomCallCount > 0 ? ` (${rtc.roomCallCount})` : ''}
         </button>
         <button
           type="button"
@@ -144,30 +140,76 @@ export function RoomSidePanel({
       {/* VIDEO TAB */}
       {tab === 'video' && (
         <div className="flex flex-1 flex-col gap-2.5">
-          {!inCall ? (
+          {rtc.status !== 'connected' ? (
             <div className="sb-card flex flex-col gap-2 p-4 text-center">
+              <div className="mx-auto flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium" style={{ borderColor: 'var(--sb-line)', background: 'var(--sb-surface-subtle)' }}>
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{ background: rtc.roomCallCount > 0 ? 'var(--sb-green)' : 'var(--sb-mute)' }}
+                />
+                {rtc.roomCallCount > 0
+                  ? `${rtc.roomCallCount} in call · max ${rtc.telemetry.maxParticipants}`
+                  : `No active call · max ${rtc.telemetry.maxParticipants}`}
+              </div>
               <b className="text-[15px]">Ready to talk it through?</b>
               <p className="m-0 text-[13px]" style={{ color: 'var(--sb-mute)' }}>
                 Calls are opt-in. Your camera and mic stay off until you join.
               </p>
+              {rtc.error && (
+                <p
+                  className="m-0 rounded-lg border px-2.5 py-1.5 text-[12px]"
+                  style={{
+                    borderColor: 'color-mix(in srgb, var(--sb-red) 45%, var(--sb-line))',
+                    background: 'color-mix(in srgb, var(--sb-red) 8%, transparent)',
+                    color: 'var(--sb-red)',
+                  }}
+                >
+                  {rtc.error}
+                </p>
+              )}
               <button
                 type="button"
+                disabled={rtc.status === 'joining'}
                 className="sb-btn sb-btn-primary mt-1 w-full py-2 font-semibold"
                 onClick={onJoinCall}
               >
-                Join video call
+                {rtc.status === 'joining' ? 'Joining...' : 'Join video call'}
               </button>
             </div>
           ) : (
             <>
+              {/* Live Network Telemetry Pill */}
+              <div
+                className="flex items-center justify-between gap-2 rounded-[10px] border px-2.5 py-1.5"
+                style={{ background: 'var(--sb-surface-subtle)', borderColor: 'var(--sb-line)' }}
+                title="Live WebRTC network telemetry (sampled every 2s)"
+              >
+                <span className="font-mono-tab inline-flex min-w-0 items-center gap-1.5 truncate text-[11px] font-medium">
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{
+                      background:
+                        rtc.telemetry.rttMs === null || rtc.telemetry.rttMs < 180
+                          ? 'var(--sb-green)'
+                          : 'var(--sb-amber)',
+                    }}
+                  />
+                  {rtc.telemetry.rttMs !== null ? `${rtc.telemetry.rttMs}ms RTT` : '--ms RTT'} ·{' '}
+                  {rtc.telemetry.packetLossPct.toFixed(1)}% · {rtc.telemetry.path}
+                </span>
+                <span className="font-mono-tab shrink-0 text-[11px] font-semibold" style={{ color: 'var(--sb-blue)' }}>
+                  {rtc.participants.length}/{rtc.telemetry.maxParticipants}
+                </span>
+              </div>
+
               <div className="flex flex-wrap items-center gap-1.5">
-                {(['gallery', 'speaker', 'split'] as const).map((mode) => (
+                {(['grid', 'speaker', 'floating'] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => onVideoLayoutChange(mode)}
                     className={`sb-btn px-2.5 py-1 text-[12px] capitalize ${
-                      videoLayout === mode ? 'sb-btn-active' : ''
+                      rtc.layoutMode === mode ? 'sb-btn-active' : ''
                     }`}
                   >
                     {mode}
@@ -182,9 +224,9 @@ export function RoomSidePanel({
                 </button>
               </div>
 
-              {sharing && (
+              {rtc.screenSharing && (
                 <div
-                  className="rounded-[10px] border px-3 py-2 text-[12.5px] font-medium"
+                  className="rounded-[10px] border px-3 py-1.5 text-[12px] font-medium"
                   style={{
                     background: 'var(--sb-blue-soft)',
                     borderColor: 'var(--sb-blue)',
@@ -195,54 +237,57 @@ export function RoomSidePanel({
                 </div>
               )}
 
-              <div
-                className={`grid grid-cols-2 gap-1.5 ${
-                  videoLayout === 'speaker'
-                    ? 'sb-tiles-speaker'
-                    : videoLayout === 'split'
-                      ? 'sb-tiles-split'
-                      : ''
-                }`}
-              >
-                {participants.map((p) => {
-                  const isSelf = Boolean(p.isHost);
-                  const muted = isSelf ? !micOn : p.muted;
-                  const camOff = isSelf ? !camOn : p.cameraOff;
-                  return (
-                    <div
-                      key={p.id}
-                      className={`sb-tile ${p.isTalking ? 'sb-tile-talk' : ''}`}
-                    >
-                      {camOff ? (
-                        <SvgIcon paths={TOOL_ICONS.camOff} size={22} className="opacity-70" />
-                      ) : (
-                        p.name.charAt(0).toUpperCase()
-                      )}
-                      <small>
-                        {p.name}
-                        {muted ? ', muted' : ''}
-                      </small>
-                    </div>
-                  );
-                })}
-              </div>
+              {rtc.layoutMode === 'floating' ? (
+                <div
+                  className="rounded-[10px] border px-3 py-4 text-center text-[12.5px]"
+                  style={{ background: 'var(--sb-surface-subtle)', borderColor: 'var(--sb-line)', color: 'var(--sb-mute)' }}
+                >
+                  Call bubbles are floating over the canvas. Click <b>Grid</b> to dock them back here.
+                </div>
+              ) : (
+                <div
+                  className={`grid grid-cols-2 gap-1.5 ${
+                    rtc.layoutMode === 'speaker' ? 'sb-tiles-speaker' : ''
+                  }`}
+                >
+                  {rtc.participants.map((p) => (
+                    <VideoMediaTile key={p.peerId} participant={p} size="panel" />
+                  ))}
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-1.5 pt-1">
-                <button type="button" className="sb-btn px-2.5 py-1.5 text-[12.5px]" onClick={onToggleMic}>
-                  <SvgIcon paths={micOn ? TOOL_ICONS.mic : TOOL_ICONS.micOff} size={14} />
-                  {micOn ? 'Mute' : 'Unmute'}
-                </button>
-                <button type="button" className="sb-btn px-2.5 py-1.5 text-[12.5px]" onClick={onToggleCam}>
-                  <SvgIcon paths={camOn ? TOOL_ICONS.video : TOOL_ICONS.camOff} size={14} />
-                  {camOn ? 'Stop video' : 'Start video'}
+                <button
+                  type="button"
+                  className={`sb-btn px-2.5 py-1.5 text-[12.5px] ${!rtc.micOn ? 'sb-btn-danger' : ''}`}
+                  onClick={onToggleMic}
+                >
+                  <SvgIcon paths={rtc.micOn ? TOOL_ICONS.mic : TOOL_ICONS.micOff} size={14} />
+                  {rtc.micOn ? 'Mute' : 'Unmute'}
                 </button>
                 <button
                   type="button"
-                  className={`sb-btn px-2.5 py-1.5 text-[12.5px] ${sharing ? 'sb-btn-active' : ''}`}
+                  className={`sb-btn px-2.5 py-1.5 text-[12.5px] ${!rtc.camOn ? 'sb-btn-danger' : ''}`}
+                  onClick={onToggleCam}
+                >
+                  <SvgIcon paths={rtc.camOn ? TOOL_ICONS.video : TOOL_ICONS.camOff} size={14} />
+                  {rtc.camOn ? 'Stop video' : 'Start video'}
+                </button>
+                <button
+                  type="button"
+                  className={`sb-btn px-2.5 py-1.5 text-[12.5px] ${rtc.screenSharing ? 'sb-btn-active' : ''}`}
                   onClick={onToggleShare}
                 >
                   <SvgIcon paths={TOOL_ICONS.screen} size={14} />
-                  {sharing ? 'Stop sharing' : 'Share screen'}
+                  {rtc.screenSharing ? 'Stop sharing' : 'Share screen'}
+                </button>
+                <button
+                  type="button"
+                  className={`sb-btn px-2.5 py-1.5 text-[12.5px] ${rtc.handRaised ? 'sb-btn-active' : ''}`}
+                  onClick={onToggleHand}
+                >
+                  <SvgIcon paths={TOOL_ICONS.hand} size={14} />
+                  {rtc.handRaised ? 'Lower hand' : 'Raise hand'}
                 </button>
                 <button type="button" className="sb-btn px-2.5 py-1.5 text-[12.5px]" onClick={onOpenDevices}>
                   Devices

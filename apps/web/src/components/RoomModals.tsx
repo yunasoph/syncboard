@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   exportBoardAsJpg,
   exportBoardAsJson,
@@ -6,9 +6,10 @@ import {
   exportBoardAsSvg,
   importBoardFromJson,
 } from '../canvas/exportBoard';
-import type { Participant } from '../ports/appPorts';
+import type { RoomRtcSnapshot } from '../ports/rtcPort';
 import type { BoardSession } from '../session/boardSession';
 import { SvgIcon, TOOL_ICONS } from './Icons';
+import { VideoMediaTile } from './VideoMediaTile';
 
 export type ActiveModal = null | 'templates' | 'ai' | 'export' | 'devices' | 'theater';
 
@@ -16,23 +17,62 @@ interface RoomModalsProps {
   activeModal: ActiveModal;
   onClose: () => void;
   session: BoardSession;
-  participants: readonly Participant[];
-  micOn: boolean;
-  camOn: boolean;
+  rtc: RoomRtcSnapshot;
+  onRefreshDevices: () => void;
+  onSelectDevice: (kind: 'camera' | 'microphone' | 'speaker', deviceId: string) => void;
   onToast: (msg: string) => void;
+}
+
+function playTestChime(): void {
+  if (typeof AudioContext === 'undefined') return;
+  try {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(659.25, ctx.currentTime + 0.16);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.36);
+    setTimeout(() => void ctx.close().catch(() => {}), 500);
+  } catch {
+    // Ignore audio output errors
+  }
 }
 
 export function RoomModals({
   activeModal,
   onClose,
   session,
-  participants,
-  micOn,
-  camOn,
+  rtc,
+  onRefreshDevices,
+  onSelectDevice,
   onToast,
 }: RoomModalsProps) {
   const [aiPrompt, setAiPrompt] = useState('A 3-step flowchart for user login');
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const theaterScreenRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (activeModal === 'devices') {
+      onRefreshDevices();
+    }
+  }, [activeModal, onRefreshDevices]);
+
+  const theaterSharer = rtc.participants.find((p) => p.screenSharing && p.screenStream);
+  useEffect(() => {
+    const el = theaterScreenRef.current;
+    if (!el || activeModal !== 'theater' || !theaterSharer?.screenStream) return;
+    el.srcObject = theaterSharer.screenStream;
+    void el.play().catch(() => {});
+    return () => {
+      el.srcObject = null;
+    };
+  }, [activeModal, theaterSharer?.screenStream]);
 
   if (!activeModal) return null;
 
@@ -240,49 +280,102 @@ export function RoomModals({
 
         {activeModal === 'devices' && (
           <div className="flex flex-col gap-3">
-            {['Camera', 'Microphone', 'Speaker'].map((label) => (
-              <label key={label} className="flex flex-col gap-1 text-[13.5px] font-medium">
-                {label}
-                <select className="sb-input">
-                  <option>Default {label.toLowerCase()}</option>
-                </select>
-              </label>
-            ))}
-            <div>
+            <label className="flex flex-col gap-1 text-[13.5px] font-medium">
+              Camera
+              <select
+                className="sb-input"
+                value={rtc.devices.selectedCameraId}
+                onChange={(e) => onSelectDevice('camera', e.target.value)}
+              >
+                {rtc.devices.cameras.length === 0 ? (
+                  <option value="">No camera detected</option>
+                ) : (
+                  rtc.devices.cameras.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-[13.5px] font-medium">
+              Microphone
+              <select
+                className="sb-input"
+                value={rtc.devices.selectedMicId}
+                onChange={(e) => onSelectDevice('microphone', e.target.value)}
+              >
+                {rtc.devices.microphones.length === 0 ? (
+                  <option value="">No microphone detected</option>
+                ) : (
+                  rtc.devices.microphones.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-[13.5px] font-medium">
+              Speaker
+              <select
+                className="sb-input"
+                value={rtc.devices.selectedSpeakerId}
+                onChange={(e) => onSelectDevice('speaker', e.target.value)}
+              >
+                {rtc.devices.speakers.length === 0 ? (
+                  <option value="">Default speaker</option>
+                ) : (
+                  rtc.devices.speakers.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+            <div className="flex items-center gap-2 pt-1">
               <button
                 type="button"
                 className="sb-btn"
-                onClick={() => onToast('Test sound played (simulated in Phase 2)')}
+                onClick={() => {
+                  playTestChime();
+                  onToast('Test chime played');
+                }}
               >
                 Play test sound
+              </button>
+              <button type="button" className="sb-btn" onClick={onRefreshDevices}>
+                Refresh devices
               </button>
             </div>
           </div>
         )}
 
         {activeModal === 'theater' && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {participants.map((p) => {
-              const isSelf = Boolean(p.isHost);
-              const muted = isSelf ? !micOn : p.muted;
-              const camOff = isSelf ? !camOn : p.cameraOff;
-              return (
-                <div
-                  key={p.id}
-                  className={`sb-tile ${p.isTalking ? 'sb-tile-talk' : ''}`}
-                >
-                  {camOff ? (
-                    <SvgIcon paths={TOOL_ICONS.camOff} size={28} className="opacity-70" />
-                  ) : (
-                    p.name.charAt(0).toUpperCase()
-                  )}
-                  <small>
-                    {p.name}
-                    {muted ? ', muted' : ''}
-                  </small>
-                </div>
-              );
-            })}
+          <div className="flex flex-col gap-3">
+            {theaterSharer && (
+              <div className="overflow-hidden rounded-xl bg-[#0f1126]">
+                <video
+                  ref={theaterScreenRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="aspect-video w-full object-contain"
+                />
+              </div>
+            )}
+            {rtc.participants.length === 0 ? (
+              <p className="py-6 text-center text-[13px]" style={{ color: 'var(--sb-mute)' }}>
+                Join the video call to view participants in Theater mode.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {rtc.participants.map((p) => (
+                  <VideoMediaTile key={p.peerId} participant={p} size="theater" />
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>

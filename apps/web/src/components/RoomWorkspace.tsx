@@ -9,16 +9,19 @@ import type {
   RoomSummary,
   ViewportPin,
 } from '../ports/appPorts';
+import { LiveKitRtcAdapter } from '../rtc/livekitRtcAdapter';
 import { BoardSession } from '../session/boardSession';
 import { WsIndexedDbChatAdapter } from '../sync/wsIndexedDbChatAdapter';
 import { WsIndexedDbSyncAdapter } from '../sync/wsIndexedDbSyncAdapter';
 import { ArchNodeDrawer } from './ArchNodeDrawer';
 import { ChaosWorkspace } from './ChaosWorkspace';
+import { FloatingCallDock } from './FloatingCallDock';
 import { FloatingToolbar } from './FloatingToolbar';
 import { InlineTextEditor } from './InlineTextEditor';
 import { RoomHeader } from './RoomHeader';
 import { RoomModals, type ActiveModal } from './RoomModals';
-import { RoomSidePanel, type SidePanelTab, type VideoLayoutMode } from './RoomSidePanel';
+import { RoomSidePanel, type SidePanelTab } from './RoomSidePanel';
+import { ScreenShareStage } from './ScreenShareStage';
 import { SelectionInspector } from './SelectionInspector';
 import { ShortcutsModal } from './ShortcutsModal';
 import { TimeTravelBar } from './TimeTravelBar';
@@ -96,6 +99,32 @@ export function RoomWorkspace({
     };
   }, [chatAdapter]);
 
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+
+  const rtcAdapter = useMemo(
+    () =>
+      new LiveKitRtcAdapter({
+        roomCode: room.code,
+        displayName: userName.split(' ')[0] || 'Guest',
+        syncPort: session.syncPort,
+        getToken: () => getTokenRef.current(),
+        onToast: (msg) => onToastRef.current(msg),
+      }),
+    [room.code, session, userName],
+  );
+  const [rtcSnap, setRtcSnap] = useState(() => rtcAdapter.getSnapshot());
+
+  useEffect(() => {
+    setRtcSnap(rtcAdapter.getSnapshot());
+    const unsub = rtcAdapter.subscribe(setRtcSnap);
+    rtcAdapter.start();
+    return () => {
+      unsub();
+      rtcAdapter.stop();
+    };
+  }, [rtcAdapter]);
+
   useEffect(() => {
     const unsub = session.syncPort.subscribePeers((peers) => {
       const seen = new Set<string>();
@@ -126,12 +155,6 @@ export function RoomWorkspace({
   const [chaosOpen, setChaosOpen] = useState(false);
   const [sideTab, setSideTab] = useState<SidePanelTab>('video');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
-
-  const [inCall, setInCall] = useState(false);
-  const [micOn, setMicOn] = useState(true);
-  const [camOn, setCamOn] = useState(true);
-  const [sharing, setSharing] = useState(false);
-  const [videoLayout, setVideoLayout] = useState<VideoLayoutMode>('gallery');
 
   const [participants, setParticipants] = useState<Participant[]>([
     { id: 'self', name: `${userName.split(' ')[0] ?? 'You'} (host)`, isHost: true },
@@ -294,6 +317,25 @@ export function RoomWorkspace({
           )}
           <TimeTravelBar session={session} snapshot={snapshot} />
           <ViewportHud session={session} snapshot={snapshot} />
+          <ScreenShareStage
+            rtc={rtcSnap}
+            onToggleCollapse={() => rtcAdapter.setStageCollapsed(!rtcSnap.stageCollapsed)}
+            onOpenTheater={() => setActiveModal('theater')}
+            onStopSharing={() => void rtcAdapter.toggleScreenShare()}
+          />
+          <FloatingCallDock
+            rtc={rtcSnap}
+            visible={rtcSnap.layoutMode === 'floating' || !panelOpen || sideTab !== 'video'}
+            onToggleMic={() => void rtcAdapter.toggleMic()}
+            onToggleCam={() => void rtcAdapter.toggleCam()}
+            onToggleHand={() => rtcAdapter.toggleHandRaise()}
+            onDockToGrid={() => {
+              rtcAdapter.setLayoutMode('grid');
+              setPanelOpen(true);
+              setSideTab('video');
+            }}
+            onLeaveCall={() => void rtcAdapter.leaveCall()}
+          />
 
           {snapshot.activeTool === 'arch_node' && !snapshot.archDrawerOpen && (
             <div
@@ -333,20 +375,14 @@ export function RoomWorkspace({
             onSendMessage={handleSendMessage}
             onDeleteMessage={(id) => chatAdapter.deleteMessage(id)}
             onJumpToPin={handleJumpToPin}
-            inCall={inCall}
-            onJoinCall={() => setInCall(true)}
-            onLeaveCall={() => {
-              setInCall(false);
-              setSharing(false);
-            }}
-            micOn={micOn}
-            onToggleMic={() => setMicOn((v) => !v)}
-            camOn={camOn}
-            onToggleCam={() => setCamOn((v) => !v)}
-            sharing={sharing}
-            onToggleShare={() => setSharing((v) => !v)}
-            videoLayout={videoLayout}
-            onVideoLayoutChange={setVideoLayout}
+            rtc={rtcSnap}
+            onJoinCall={() => void rtcAdapter.joinCall()}
+            onLeaveCall={() => void rtcAdapter.leaveCall()}
+            onToggleMic={() => void rtcAdapter.toggleMic()}
+            onToggleCam={() => void rtcAdapter.toggleCam()}
+            onToggleShare={() => void rtcAdapter.toggleScreenShare()}
+            onToggleHand={() => rtcAdapter.toggleHandRaise()}
+            onVideoLayoutChange={(mode) => rtcAdapter.setLayoutMode(mode)}
             onOpenDevices={() => setActiveModal('devices')}
             onOpenTheater={() => setActiveModal('theater')}
           />
@@ -360,9 +396,9 @@ export function RoomWorkspace({
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
         session={session}
-        participants={participants}
-        micOn={micOn}
-        camOn={camOn}
+        rtc={rtcSnap}
+        onRefreshDevices={() => void rtcAdapter.refreshDevices()}
+        onSelectDevice={(kind, deviceId) => void rtcAdapter.selectDevice(kind, deviceId)}
         onToast={onToast}
       />
     </div>
