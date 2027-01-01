@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { HttpAiDiagramAdapter } from '../ai/httpAiDiagramAdapter';
 import { getProp, getRect } from '../canvas/elementModels';
 import { CanvasInteractionController } from '../canvas/interactionController';
 import type {
   BoardRole,
+  BoardVisibility,
   JoinRequest,
   Participant,
   RoomChatMessage,
@@ -47,9 +49,15 @@ export function RoomWorkspace({
   onLeave,
 }: RoomWorkspaceProps) {
   const [remoteRole, setRemoteRole] = useState<BoardRole>('EDITOR');
+  const [remoteVisibility, setRemoteVisibility] = useState<BoardVisibility>('PUBLIC_EDIT');
   const [livePeers, setLivePeers] = useState<Participant[]>([]);
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
+
+  const aiPort = useMemo(
+    () => new HttpAiDiagramAdapter(() => getTokenRef.current()),
+    [],
+  );
 
   const session = useMemo(() => {
     let created: BoardSession | null = null;
@@ -60,6 +68,7 @@ export function RoomWorkspace({
       getToken,
       onRemoteMeta: (meta) => {
         if (meta.role) setRemoteRole(meta.role);
+        if (meta.visibility) setRemoteVisibility(meta.visibility);
         if (meta.title && created) created.setTitle(meta.title);
       },
       onErrorToast: (msg) => onToast(msg),
@@ -250,6 +259,40 @@ export function RoomWorkspace({
     onToast(`Jumped to ${msg.pin.label}`);
   };
 
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setActiveModal((prev) => (prev === 'ai' ? null : 'ai'));
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
+  const handleChangeVisibility = async (next: BoardVisibility) => {
+    try {
+      const token = getTokenRef.current();
+      const headers: HeadersInit = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`/api/v1/boards/${encodeURIComponent(room.code)}`, {
+        method: 'PATCH',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ visibility: next }),
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { message?: string };
+        onToast(err.message ?? 'Could not update board visibility');
+        return;
+      }
+      setRemoteVisibility(next);
+      onToast(`Visibility updated to ${next.replace('_', ' ')}`);
+    } catch {
+      onToast('Offline — could not update visibility');
+    }
+  };
+
   const combinedParticipants = useMemo<Participant[]>(() => {
     if (livePeers.length === 0) return participants;
     return [participants[0]!, ...livePeers];
@@ -280,7 +323,7 @@ export function RoomWorkspace({
         onOpenTemplates={() => setActiveModal('templates')}
         onOpenAi={() => setActiveModal('ai')}
         onOpenExport={() => setActiveModal('export')}
-        onCopyRoomCode={() => onCopyCode(snapshot.roomCode)}
+        onOpenShare={() => setActiveModal('share')}
         onRenameRoom={(title) => onRenameRoom(snapshot.roomCode, title)}
         onLeave={onLeave}
       />
@@ -396,7 +439,12 @@ export function RoomWorkspace({
         activeModal={activeModal}
         onClose={() => setActiveModal(null)}
         session={session}
+        aiPort={aiPort}
         rtc={rtcSnap}
+        boardRole={remoteRole}
+        boardVisibility={remoteVisibility}
+        onChangeVisibility={handleChangeVisibility}
+        onCopyCode={onCopyCode}
         onRefreshDevices={() => void rtcAdapter.refreshDevices()}
         onSelectDevice={(kind, deviceId) => void rtcAdapter.selectDevice(kind, deviceId)}
         onToast={onToast}

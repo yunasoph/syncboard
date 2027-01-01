@@ -31,7 +31,8 @@ const GROUPS = [
       ['Bring Forward / Back', '] / ['],
       ['Aspect Lock / 15° Snap', 'Shift + Drag'],
       ['Zoom to Cursor', 'Scroll Wheel'],
-      ['Pan Horizontal/Vertical', 'Shift + Wheel'],
+      ['AI Diagram Studio', 'Ctrl+K'],
+      ['Shortcuts Cheat Sheet', '?'],
     ],
   },
 ] as const;

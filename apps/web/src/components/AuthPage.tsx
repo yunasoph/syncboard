@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import type { AppRoute, UserProfile } from '../ports/appPorts';
+import type { AppRoute } from '../ports/appPorts';
 import { BrandMark } from './Icons';
 
 interface AuthPageProps {
   mode: 'login' | 'register';
   onNavigate: (route: AppRoute) => void;
-  onSubmitLogin: (email: string, password: string) => UserProfile;
-  onSubmitRegister: (fullName: string, email: string, password: string) => UserProfile;
+  onSubmitLogin: (email: string, password: string) => Promise<void> | void;
+  onSubmitRegister: (fullName: string, email: string, password: string) => Promise<void> | void;
   onContinueGuest: () => void;
 }
 
@@ -21,13 +21,23 @@ export function AuthPage({
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isRegister) {
-      onSubmitRegister(fullName, email, password);
-    } else {
-      onSubmitLogin(email, password);
+    setError(null);
+    setBusy(true);
+    try {
+      if (isRegister) {
+        await onSubmitRegister(fullName, email, password);
+      } else {
+        await onSubmitLogin(email, password);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -54,9 +64,22 @@ export function AuthPage({
           </h2>
           <p className="m-0 text-[13.5px]" style={{ color: 'var(--sb-mute)' }}>
             {isRegister
-              ? 'Save rooms locally now — cloud sync arrives in Phase 3.'
-              : 'Sign in to access your recent SyncBoard rooms.'}
+              ? 'Sync your boards, permissions, and chat across devices.'
+              : 'Sign in to access your SyncBoard rooms and RBAC controls.'}
           </p>
+
+          {error && (
+            <div
+              className="rounded-lg border px-3 py-2 text-[12.5px]"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--sb-red) 45%, var(--sb-line))',
+                background: 'color-mix(in srgb, var(--sb-red) 8%, transparent)',
+                color: 'var(--sb-red)',
+              }}
+            >
+              {error}
+            </div>
+          )}
 
           {isRegister && (
             <label className="flex flex-col gap-1 text-[13.5px] font-medium">
@@ -97,8 +120,8 @@ export function AuthPage({
           </label>
 
           <div className="mt-1 flex flex-wrap items-center gap-2">
-            <button type="submit" className="sb-btn sb-btn-primary flex-1 py-2.5 font-semibold">
-              {isRegister ? 'Create account' : 'Sign in'}
+            <button type="submit" disabled={busy} className="sb-btn sb-btn-primary flex-1 py-2.5 font-semibold">
+              {busy ? 'Please wait...' : isRegister ? 'Create account' : 'Sign in'}
             </button>
             <button
               type="button"

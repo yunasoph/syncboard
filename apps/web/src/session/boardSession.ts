@@ -2,10 +2,9 @@ import { CRDTStore, projectOpsAt, type CRDTElement, type CRDTOp } from '@syncboa
 import {
   LocalStandaloneAdapter,
   seedStarterRateLimiter,
-  seedTemplateBrainstorming,
   seedTemplateKanban,
-  seedTemplateSimpleFlow,
 } from '../adapters/localStandaloneAdapter';
+import { insertStarterTemplate, type StarterTemplateId } from '../templates/starterTemplates';
 import { seedStressTestElements } from '../canvas/stressSeed';
 import type {
   ActiveTextEdit,
@@ -624,40 +623,36 @@ export class BoardSession {
     }
   }
 
-  insertTemplate(kind: 'brainstorming' | 'kanban' | 'flow' | 'rate-limiter' | 'stress-1500'): void {
+  insertTemplate(kind: StarterTemplateId | 'stress-1500'): void {
     if (this.state.locked) {
       this.showToast('Unlock the board first');
       return;
     }
-    if (kind === 'brainstorming') {
-      seedTemplateBrainstorming(this.store);
-      this.showToast('Inserted brainstorming template');
-    } else if (kind === 'kanban') {
-      seedTemplateKanban(this.store);
-      this.showToast('Inserted Kanban template');
-    } else if (kind === 'flow') {
-      seedTemplateSimpleFlow(this.store);
-      this.showToast('Inserted simple flow template');
-    } else if (kind === 'rate-limiter') {
-      this.loadRateLimiterStarter();
-      this.showToast('Loaded rate limiter architecture');
-      return;
-    } else if (kind === 'stress-1500') {
+    if (kind === 'stress-1500') {
       this.seedStress1500();
       this.showToast('Seeded 1,500 mixed objects');
       return;
     }
+    const inserted = insertStarterTemplate(this.store, kind);
+    this.patchState({
+      selectedIds: inserted.elementIds,
+      activeTool: 'select',
+    });
     this.fitToContent();
+    this.showToast(`Inserted ${inserted.title} (Ctrl+Z to undo)`);
   }
 
-  generateDiagramFromPrompt(prompt: string): void {
-    if (this.state.locked) {
-      this.showToast('Unlock the board first');
-      return;
-    }
-    seedTemplateSimpleFlow(this.store, prompt, true);
+  applyExternalAiDiagram(
+    ops: readonly CRDTOp[],
+    batchId: string,
+    elementIds: readonly string[],
+  ): void {
+    this.store.applyExternalUndoableBatch(ops, batchId);
+    this.patchState({
+      selectedIds: [...elementIds],
+      activeTool: 'select',
+    });
     this.fitToContent();
-    this.showToast('Generated editable diagram on board');
   }
 
   seedStress1500(): void {

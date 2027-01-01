@@ -135,19 +135,39 @@ export function App() {
       <AuthPage
         mode={route}
         onNavigate={navigate}
-        onSubmitLogin={(email, password) => {
-          const signedIn = authPort.signIn(email, password);
-          setUser(signedIn);
-          void roomPort.syncRoomsFromServer().then(setRooms);
-          navigate('dash');
-          return signedIn;
+        onSubmitLogin={async (email, password) => {
+          try {
+            const signedIn = await authPort.signInRemote(email, password);
+            setUser(signedIn);
+            void roomPort.syncRoomsFromServer().then(setRooms);
+            navigate('dash');
+          } catch (err) {
+            if (err instanceof TypeError) {
+              const fallback = authPort.signIn(email, password);
+              setUser(fallback);
+              navigate('dash');
+              showToast('Offline mode — signed in locally');
+              return;
+            }
+            throw err;
+          }
         }}
-        onSubmitRegister={(fullName, email, password) => {
-          const created = authPort.register(fullName, email, password);
-          setUser(created);
-          void roomPort.syncRoomsFromServer().then(setRooms);
-          navigate('dash');
-          return created;
+        onSubmitRegister={async (fullName, email, password) => {
+          try {
+            const created = await authPort.registerRemote(fullName, email, password);
+            setUser(created);
+            void roomPort.syncRoomsFromServer().then(setRooms);
+            navigate('dash');
+          } catch (err) {
+            if (err instanceof TypeError) {
+              const fallback = authPort.register(fullName, email, password);
+              setUser(fallback);
+              navigate('dash');
+              showToast('Offline mode — registered locally');
+              return;
+            }
+            throw err;
+          }
         }}
         onContinueGuest={() => {
           const guest = authPort.continueAsGuest();
