@@ -6,6 +6,7 @@ import {
   type Participant as LkParticipant,
   type RemoteParticipant,
 } from 'livekit-client';
+import { resolveApiUrl } from '../config/endpoints';
 import type { BoardSyncPort } from '../ports/boardSyncPort';
 import type {
   RoomRtcPort,
@@ -201,7 +202,7 @@ export class LiveKitRtcAdapter implements RoomRtcPort {
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const res = await this.fetchFn(
-        `/api/v1/boards/${encodeURIComponent(this.roomCode)}/rtc/session`,
+        resolveApiUrl(`/boards/${encodeURIComponent(this.roomCode)}/rtc/session`),
         {
           method: 'POST',
           headers,
@@ -720,7 +721,7 @@ export class LiveKitRtcAdapter implements RoomRtcPort {
     if (rttMs === null) {
       try {
         const t0 = performance.now();
-        await this.fetchFn('/api/v1/health', { cache: 'no-store' });
+        await this.fetchFn(resolveApiUrl('/health'), { cache: 'no-store' });
         rttMs = Math.max(1, Math.round(performance.now() - t0));
       } catch {
         rttMs = null;

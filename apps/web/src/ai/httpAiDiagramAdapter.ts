@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '../config/endpoints';
 import type { AiDiagramPort, AiDiagramResult } from '../ports/aiDiagramPort';
 
 export class HttpAiDiagramAdapter implements AiDiagramPort {
@@ -21,7 +22,7 @@ export class HttpAiDiagramAdapter implements AiDiagramPort {
     if (token) headers['Authorization'] = `Bearer ${token}`;
 
     const res = await fetch(
-      `/api/v1/boards/${encodeURIComponent(input.roomCode.toUpperCase())}/ai-template`,
+      resolveApiUrl(`/boards/${encodeURIComponent(input.roomCode.toUpperCase())}/ai-template`),
       {
         method: 'POST',
         headers,

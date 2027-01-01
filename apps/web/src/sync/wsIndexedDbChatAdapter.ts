@@ -1,6 +1,7 @@
 import type { RoomChatMessage, ViewportPin } from '../ports/appPorts';
 import type { BoardSyncPort } from '../ports/boardSyncPort';
 import type { RoomChatPort, RoomChatSnapshot } from '../ports/chatPort';
+import { resolveApiUrl } from '../config/endpoints';
 import { getDefaultPersistenceStore, type LocalPersistenceStore } from './indexedDbStore';
 
 export interface WsIndexedDbChatAdapterOptions {
@@ -225,7 +226,7 @@ export class WsIndexedDbChatAdapter implements RoomChatPort {
       if (beforeCursor) params.set('before', beforeCursor);
 
       const res = await this.fetchFn(
-        `/api/v1/boards/${encodeURIComponent(this.roomCode)}/chat?${params.toString()}`,
+        resolveApiUrl(`/boards/${encodeURIComponent(this.roomCode)}/chat?${params.toString()}`),
         { headers, credentials: 'include' },
       );
 

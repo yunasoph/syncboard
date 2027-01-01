@@ -11,6 +11,7 @@ import type {
   RoomSummary,
   ViewportPin,
 } from '../ports/appPorts';
+import { resolveApiUrl } from '../config/endpoints';
 import { LiveKitRtcAdapter } from '../rtc/livekitRtcAdapter';
 import { BoardSession } from '../session/boardSession';
 import { WsIndexedDbChatAdapter } from '../sync/wsIndexedDbChatAdapter';
@@ -275,7 +276,7 @@ export function RoomWorkspace({
       const token = getTokenRef.current();
       const headers: HeadersInit = { 'Content-Type': 'application/json' };
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`/api/v1/boards/${encodeURIComponent(room.code)}`, {
+      const res = await fetch(resolveApiUrl(`/boards/${encodeURIComponent(room.code)}`), {
         method: 'PATCH',
         headers,
         credentials: 'include',

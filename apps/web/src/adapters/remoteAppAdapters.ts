@@ -6,10 +6,11 @@ import type {
   RoomSummary,
   UserProfile,
 } from '../ports/appPorts';
+import { resolveApiUrl } from '../config/endpoints';
 import { LocalAuthSessionAdapter, LocalRoomDirectoryAdapter } from './localAppAdapters';
 
 const TOKEN_KEY = 'syncboard:access-token:v3';
-const API_BASE = '/api/v1';
+const API_BASE = resolveApiUrl('');
 
 export class HybridAuthSessionAdapter implements AuthSessionPort {
   private readonly fallback = new LocalAuthSessionAdapter();

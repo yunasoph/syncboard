@@ -1,0 +1,38 @@
+name: Health Watchdog (Keep MongoDB Atlas Active)
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping SyncBoard /api/v1/health
+        env:
+          SYNCBOARD_HEALTH_URL: ${{ vars.SYNCBOARD_HEALTH_URL || secrets.SYNCBOARD_HEALTH_URL }}
+        run: |
+          if [ -z "$SYNCBOARD_HEALTH_URL" ]; then
+            echo "SYNCBOARD_HEALTH_URL is not configured yet."
+            echo "Add a repository variable or secret named SYNCBOARD_HEALTH_URL pointing to https://<your-api-domain>/api/v1/health."
+            exit 0
+          fi
+
+          BODY=$(curl -sS --max-time 20 -w "\n%{http_code}" "$SYNCBOARD_HEALTH_URL")
+          CODE=$(echo "$BODY" | tail -n1)
+          JSON=$(echo "$BODY" | sed '$d')
+
+          echo "HTTP $CODE"
+          echo "$JSON"
+
+          if [ "$CODE" -ne 200 ]; then
+            echo "Health check failed with HTTP $CODE"
+            exit 1
+          fi
+
+          echo "$JSON" | grep -q '"ok":true' || {
+            echo "Health payload did not report ok:true"
+            exit 1
+          }
